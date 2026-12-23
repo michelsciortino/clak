@@ -17,7 +17,7 @@
 
 use crate::clock::Local;
 use crate::hub::{self, HubUnavailable};
-use crate::mcp::{self, Incoming, Server};
+use crate::mcp::{self, Incoming, Place, Server};
 use crate::util::Object;
 use serde_json::Value;
 use std::io::{BufRead, Write};
@@ -28,20 +28,8 @@ use std::time::Duration;
 
 /// The computer's own server: the agent and the programs are on it.
 const SERVER: Server = Server {
-    instructions: INSTRUCTIONS,
-    place: "computer",
+    place: Place::Computer,
 };
-
-/// The same rule as the skill, in a few lines.
-pub const INSTRUCTIONS: &str = "The programs and services the user has connected to Clak. Whenever the user names a program or service, \
-or asks for something done in a program or on a file you cannot edit directly, call `programs` before anything else. \
-If the program is there: `commands` (its instructions come first), then `run`. If it is missing, or lacks what you need, \
-do not look for other ways: tell the user what is missing and how to proceed (a program on the computer: open it and \
-connect it to Clak from inside it; a network service: connect its MCP server or REST API, which you can do with the \
-program `settings` once they agree), then ask whether to proceed another way. By default Clak asks for permission on \
-first use of a program and for each command without approval. The user can enable automatic approval. Tell them before \
-the call, and prefer one command that does the work to many small ones. If they refuse, or block the \
-program for you, do not retry until they ask.";
 
 /// This process's shim: stdin and stdout are the MCP channel, everything else goes to stderr.
 pub fn main() {
@@ -251,7 +239,10 @@ mod tests {
             init["result"]["capabilities"],
             json!({"tools": {"listChanged": false}})
         );
-        assert_eq!(init["result"]["instructions"], INSTRUCTIONS);
+        assert_eq!(
+            init["result"]["instructions"],
+            instructions(Place::Computer)
+        );
         let listed = by_id(&replies, 2);
         let names: Vec<&str> = listed["result"]["tools"]
             .as_array()
