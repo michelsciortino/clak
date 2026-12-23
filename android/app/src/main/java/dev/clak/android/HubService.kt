@@ -108,6 +108,7 @@ class HubService : Service() {
                     HubState.asked(question)
                 } else if (message != null) {
                     HubState.told(message)
+                    if (message.getString("type") == "remote" && !stopping) notices.update()
                 } else {
                     val id = news.getString("withdrawn")
                     notices.withdraw(id)

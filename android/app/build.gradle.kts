@@ -67,6 +67,7 @@ abstract class CargoBuild @Inject constructor(private val exec: ExecOperations) 
                 else -> "linux-x86_64"
             }
         }
+        val exe = if (host.startsWith("windows")) ".exe" else ""
         val script = if (host.startsWith("windows")) ".cmd" else ""
         val tools = ndk.get().asFile.resolve("toolchains/llvm/prebuilt/$host/bin")
         val root = workspace.get().asFile
@@ -75,7 +76,11 @@ abstract class CargoBuild @Inject constructor(private val exec: ExecOperations) 
             val variable = "CARGO_TARGET_${triple.uppercase().replace('-', '_')}_LINKER"
             exec.exec {
                 workingDir = root
-                environment(variable, tools.resolve("$triple${api.get()}-clang$script").path)
+                val clang = tools.resolve("$triple${api.get()}-clang$script").path
+                environment(variable, clang)
+                // Some crates (ring) have C and assembly of their own.
+                environment("CC_${triple.replace('-', '_')}", clang)
+                environment("AR_${triple.replace('-', '_')}", tools.resolve("llvm-ar$exe").path)
                 environment("CARGO_TARGET_DIR", target.path)
                 commandLine("cargo", "build", "--locked", "--release", "--lib", "-p", "clak-android", "--target", triple)
             }

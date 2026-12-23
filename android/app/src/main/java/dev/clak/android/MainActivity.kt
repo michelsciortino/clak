@@ -40,6 +40,8 @@ sealed interface Place {
     data class Command(val program: String, val name: String) : Place
 
     data class Question(val id: String) : Place
+
+    data object Remote : Place
 }
 
 /**
@@ -191,9 +193,8 @@ class MainActivity : Activity() {
         // A new question opens by itself, once: after Back it waits in Status.
         val next = HubState.questions.keys.firstOrNull { it !in shown }
         if (next != null && onScreen && (answering == null || gone)) ask(next)
-        // These two hold what the user is choosing or writing.
         val place = above.lastOrNull() ?: tab
-        if (place != drawn || (place !is Place.Question && place !is Place.Command)) {
+        if (place != drawn || !pages.holds(place)) {
             draw()
         } else {
             pages.refresh(place)

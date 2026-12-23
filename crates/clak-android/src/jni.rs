@@ -208,6 +208,22 @@ pub extern "system" fn Java_dev_clak_android_Hub_panel(
     }
 }
 
+/// What the user does about remote access.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_clak_android_Hub_remote(
+    mut env: JNIEnv,
+    _this: JObject,
+    message: JString,
+) {
+    let Some(message) = object(&mut env, &message) else {
+        return;
+    };
+    match running().as_ref() {
+        Some((hub, _)) => hub.remote(&message),
+        None => throw(&mut env, STOPPED),
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_clak_android_Hub_version(env: JNIEnv, _this: JObject) -> jstring {
     // On failure an exception is pending, and null is what Kotlin never sees.

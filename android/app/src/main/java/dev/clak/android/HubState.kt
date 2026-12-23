@@ -15,6 +15,10 @@ object HubState {
     var snapshot = JSONObject()
         private set
 
+    /** Remote access, as the hub says it: `on`, `starting`, `error`, `address`, `agents`… */
+    var remote = JSONObject()
+        private set
+
     /** The programs' commands by the program's key, asked with `commands`. */
     val commands = HashMap<String, List<JSONObject>>()
 
@@ -45,6 +49,7 @@ object HubState {
         port = null
         this.error = error
         snapshot = JSONObject()
+        remote = JSONObject()
         commands.clear()
         questions.clear()
     }
@@ -57,6 +62,7 @@ object HubState {
     fun told(message: JSONObject) = change {
         when (message.getString("type")) {
             "state" -> snapshot = message
+            "remote" -> remote = message
             "commands" -> commands[message.getString("key")] = message.getJSONArray("commands").objects()
             "log" -> {
                 log += message.getJSONArray("items").objects()

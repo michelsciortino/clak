@@ -34,13 +34,16 @@ class Notices(private val context: Context) {
         )
         return notice(HUB)
             .setContentTitle(context.getString(R.string.hub_running))
-            .setContentText(context.getString(R.string.hub_running_detail))
+            .setContentText(context.getString(if (HubState.remote.optBoolean("on")) R.string.hub_reachable else R.string.hub_running_detail))
             .setContentIntent(open)
             .setOngoing(true)
             .setShowWhen(false)
             .addAction(Notification.Action.Builder(null, context.getString(R.string.stop_short), stop).build())
             .build()
     }
+
+    /** While it runs, it says whether it can be reached from outside. */
+    fun update() = manager.notify(RUNNING, running())
 
     /** Android ended the hub, and only the user can start it again: a tap opens Clak. */
     fun stopped() {

@@ -32,5 +32,8 @@ object Hub {
     /** What this app asks as an agent, with an agent's questions. The answer comes on another thread. */
     external fun request(request: String, done: Consumer<String>)
 
+    /** Remote access: `{"do": "on", "tunnel", …}` with its settings, `off`, `pair`, or `{"do": "revoke", "id"}`. */
+    external fun remote(message: String)
+
     external fun version(): String
 }

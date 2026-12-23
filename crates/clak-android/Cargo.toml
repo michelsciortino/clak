@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 clak-hub.workspace = true
+clak-remote = { workspace = true, features = ["ngrok"] }
 serde_json.workspace = true
 tokio.workspace = true
 tokio-util = { version = "0.7", features = ["rt"] }
@@ -19,6 +20,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 jni = { version = "0.21", default-features = false }
 
 [dev-dependencies]
+reqwest = { workspace = true, features = ["json"] }
 clak-wire.workspace = true
 futures-util.workspace = true
 tokio-tungstenite.workspace = true

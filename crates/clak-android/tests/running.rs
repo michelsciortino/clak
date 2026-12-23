@@ -185,3 +185,63 @@ fn a_command_runs_once_the_user_allows_it() {
     hub.stop();
     std::fs::remove_dir_all(&home).unwrap();
 }
+
+/// The next state of remote access that is as `wanted`.
+fn remote(screen: &Screen, wanted: impl Fn(&Value) -> bool) -> Value {
+    loop {
+        let state = next(screen, "panel")["panel"].clone();
+        if state["type"] == "remote" && wanted(&state) {
+            return state;
+        }
+    }
+}
+
+#[test]
+fn remote_access_is_the_users_to_open_and_close() {
+    let home = folder("remote");
+    let screen = Screen::default();
+    let hub = Running::start(&home, screen.clone()).unwrap();
+    let say = |message: Value| hub.remote(message.as_object().unwrap());
+    let off = remote(&screen, |_| true);
+    assert!(off["on"].is_null() && off["error"].is_null(), "{off}");
+
+    // What the user wrote can't work: it says so, and stays off.
+    say(json!({ "do": "on", "tunnel": "own", "address": "http://example.com", "port": "8787" }));
+    let wrong = remote(&screen, |s| s["error"].is_string());
+    assert!(
+        wrong["error"].as_str().unwrap().contains("https"),
+        "{wrong}"
+    );
+
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let local = port.local_addr().unwrap().port().to_string();
+    drop(port);
+    say(
+        json!({ "do": "on", "tunnel": "own", "address": "https://clak.example.com/", "port": local }),
+    );
+    let on = remote(&screen, |s| s["on"] == true);
+    assert_eq!(on["address"], "https://clak.example.com/mcp");
+    let address = format!("http://127.0.0.1:{local}/mcp");
+    assert!(
+        on["pairing_until"].is_null(),
+        "nobody can sign in yet: {on}"
+    );
+    let web = tokio::runtime::Runtime::new().unwrap();
+    let status = || {
+        let post = reqwest::Client::new().post(&address).body("{}");
+        web.block_on(async { post.send().await.map(|r| r.status().as_u16()) })
+    };
+    assert_eq!(status().unwrap(), 401);
+
+    say(json!({ "do": "pair" }));
+    remote(&screen, |s| s["pairing_until"].is_number());
+
+    say(json!({ "do": "off" }));
+    remote(&screen, |s| s["on"].is_null());
+    let closed = std::time::Instant::now();
+    while status().is_ok() {
+        assert!(closed.elapsed().as_secs() < 5, "it still answers");
+    }
+    hub.stop();
+    std::fs::remove_dir_all(&home).unwrap();
+}

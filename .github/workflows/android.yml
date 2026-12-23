@@ -7,7 +7,9 @@ on:
     paths: &paths
       - "android/**"
       - "crates/clak-android/**"
+      - "crates/clak-agent/**"
       - "crates/clak-hub/**"
+      - "crates/clak-remote/**"
       - "crates/clak-wire/**"
       - Cargo.lock
       - Cargo.toml
@@ -58,7 +60,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "platforms;android-$api" > /dev/null
 
       - name: The hub, an app and the user's answers
-        run: cargo test --locked -p clak-android
+        run: cargo test --locked -p clak-android -p clak-remote
 
       - name: The hub the library is tested against
         run: cargo build --locked -p clak-daemon

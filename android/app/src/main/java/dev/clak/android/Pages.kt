@@ -17,6 +17,7 @@ class Pages(private val activity: MainActivity) {
     val ui = Ui(activity)
     private val programs = ProgramPages(activity, ui)
     private val question = QuestionPage(activity, ui)
+    private val remote = RemotePage(activity, ui)
 
     private fun string(id: Int, vararg with: Any) = activity.getString(id, *with)
 
@@ -28,6 +29,14 @@ class Pages(private val activity: MainActivity) {
         is Place.Program -> programs.program(into, place.id)
         is Place.Command -> programs.command(into, place)
         is Place.Question -> question.draw(into, place.id)
+        Place.Remote -> remote.draw(into)
+    }
+
+    /** Whether drawing [place] again would lose what the user is choosing or writing. */
+    fun holds(place: Place) = when (place) {
+        is Place.Question, is Place.Command -> true
+        Place.Remote -> remote.holds()
+        else -> false
     }
 
     /** What a place needs from the hub besides its state. */
@@ -162,9 +171,13 @@ class Pages(private val activity: MainActivity) {
             val free = activity.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(activity.packageName)
             ui.quiet(this, string(if (free) R.string.battery_ok else R.string.battery_detail))
         }
-        ui.card(into) {
+        ui.card(into, { activity.go(Place.Remote) }) {
             ui.text(this, string(R.string.remote), bold = true)
-            ui.quiet(this, string(R.string.remote_detail))
+            if (HubState.remote.optBoolean("on")) {
+                ui.text(this, string(R.string.remote_on), R.color.ok, R.dimen.text_small)
+            } else {
+                ui.quiet(this, string(R.string.remote_off_detail))
+            }
         }
         ui.card(into) {
             ui.text(this, string(R.string.about), bold = true)

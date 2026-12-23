@@ -1,16 +1,21 @@
 //! The hub inside an Android app. A prototype: other apps reach it through the bound service,
 //! which says who they are, and the panel is the app's own screen, which gets what the desktop's
-//! gets. The only agent is that screen too, to try a command as an agent would.
+//! gets. The agents are that screen too, to try a command as an agent would, and whoever signs
+//! in from outside while the user lets it (`clak-remote`).
 //! What comes next is in `docs/android.md`.
 
 #[cfg(target_os = "android")]
 mod jni;
+mod remote;
 mod screen;
 
 pub use screen::Screen;
 
 use clak_hub::control_channel::panel_message;
 use clak_hub::{AgentIdentity, Hub, HubOptions, Outbox, Platform, Progress, requests};
+use clak_remote::Agents;
+use clak_remote::tunnel::Tunnel;
+use remote::Access;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::path::Path;
@@ -21,7 +26,9 @@ use tokio_util::sync::CancellationToken;
 
 /// Android hides `/proc` of the other apps, so nobody who comes through the port or the
 /// control channel is recognized, and the hub refuses whoever it can't recognize.
-struct Android;
+struct Android {
+    remote: Agents,
+}
 
 impl Platform for Android {
     fn agent_of(
@@ -34,7 +41,7 @@ impl Platform for Android {
     }
 
     fn is_alive(&self, agent: &AgentIdentity) -> bool {
-        *agent == this_app()
+        *agent == this_app() || self.remote.alive(agent)
     }
 
     fn attest_loopback(&self, _peer_port: u16, _local_port: u16) -> Value {
@@ -78,6 +85,7 @@ pub struct Running {
     hub: Hub,
     /// Where the hub's replies to the panel go: the screen.
     panel: Outbox,
+    access: Access,
 }
 
 impl Running {
@@ -89,7 +97,10 @@ impl Running {
             .enable_all()
             .build()
             .map_err(|e| e.to_string())?;
-        let mut options = HubOptions::new(Arc::new(Android));
+        let agents = Agents::default();
+        let mut options = HubOptions::new(Arc::new(Android {
+            remote: agents.clone(),
+        }));
         options.settings = false;
         options.consent = Some(Arc::new(screen.clone()));
         let hub = runtime
@@ -98,6 +109,12 @@ impl Running {
             .ok_or("the hub is already running")?;
         let (panel, mut messages) = Outbox::channel();
         hub.broker().run(|c| c.watch("screen", panel.clone()));
+        let access = Access::new(
+            hub.broker().clone(),
+            screen.clone(),
+            agents,
+            home.to_owned(),
+        );
         runtime.spawn(async move {
             while let Some(message) = messages.recv().await {
                 screen.panel(message);
@@ -107,6 +124,7 @@ impl Running {
             runtime,
             hub,
             panel,
+            access,
         })
     }
 
@@ -142,6 +160,19 @@ impl Running {
     /// reply, when there is one, comes on the screen.
     pub fn panel(&self, message: &Map<String, Value>) {
         panel_message(self.hub.broker(), message, &self.panel, true);
+    }
+
+    /// What the user does about remote access: `{"do": "on", "tunnel", …}` with the
+    /// tunnel's settings, `off`, `pair`, or `{"do": "revoke", "id"}`. What comes of it is on the screen, as `remote`.
+    pub fn remote(&self, message: &Map<String, Value>) {
+        let _inside = self.runtime.enter();
+        self.access.act(message);
+    }
+
+    /// Turns remote access on through a tunnel of any kind.
+    pub fn remote_through(&self, tunnel: Box<dyn Tunnel>) {
+        let _inside = self.runtime.enter();
+        self.access.open(tunnel);
     }
 
     /// A command the user runs on the panel: no question, the user is the one who answers
