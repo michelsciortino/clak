@@ -1,6 +1,13 @@
 package dev.clak.android
 
+import android.app.Activity
 import android.app.NotificationManager
+import android.content.ComponentName
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.content.pm.Signature
+import android.content.pm.SigningInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
@@ -10,6 +17,7 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.RadioButton
 import android.widget.TextView
+import mcp.android.Contract
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +36,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
 import java.io.File
 import java.time.Duration
 import java.util.function.Consumer
@@ -37,7 +46,7 @@ private class FakeHub : Hub {
     val told = ArrayList<String>()
     var reply = "{}"
 
-    override fun start(home: String) = 1
+    override fun start(home: String, key: ByteArray) = 1
     override fun stop() = Unit
     override fun connect(socket: Int, packageName: String, certificate: String) = Unit
     override fun next(): String? = null
@@ -48,6 +57,12 @@ private class FakeHub : Hub {
         done.accept(reply)
     }
     override fun request(request: String, done: Consumer<String>) { told += request }
+    override fun servers(message: String, done: Consumer<String>) {
+        told += message
+        done.accept(reply)
+    }
+    override fun opened(id: String, socket: Int) = Unit
+    override fun refused(id: String, why: String) { told += "$id $why" }
     override fun remote(message: String) { told += message }
     override fun version() = "0"
 }
@@ -134,10 +149,12 @@ class PagesTest {
         say(
             """{"type":"state","broker":{"since":$now},"blocks":[],"pending":[],"commands":[{"key":"C","approved":1}],
             "sessions":[{"id":"s","label":"An agent","since":$now}],
-            "resources":[{"id":"r","name":"notes","resource":{"app":"Notes","title":"Note"},"origin":{"exe":"com.example.notes",
-              "signer":"certificate aa"},"key":"K","cache":"C","since":$now,"tools":["read_note","add_line"]}],
+            "resources":[{"id":"r","name":"notes","resource":{"app":"Notes","title":"com.example.notes"},
+              "origin":{"kind":"connector","transport":"app","exe":"com.example.notes"},"cache":"C","since":$now,"tools":["read_note","add_line"]}],
+            "connectors":[{"id":"c","name":"Notes","url":"app:com.example.notes/.Mcp#aa","tools":2,"enabled":true,"resource_id":"r",
+              "state":"active","error":null}],
             "grants":[{"id":"g","resource_id":"r","session_id":"s","since":$now,"calls":3,"last_call":$now}],
-            "apps":[{"key":"K","name":"Notes","exe":"com.example.notes","since":$now}]}""",
+            "apps":[]}""",
         )
         say(
             """{"type":"commands","key":"C","commands":[
@@ -179,6 +196,98 @@ class PagesTest {
         // Approved as it was read: with the digest of this version.
         views().filterIsInstance<RadioButton>().first().performClick()
         assertTrue("\"state\":\"approved\"" in hub.told.last() && "\"digest\":\"d2\"" in hub.told.last())
+    }
+
+    @Test
+    fun theUserAddsAServer() {
+        HubState.running(1)
+        // An app that offers MCP, and knows nothing of Clak.
+        val app = RuntimeEnvironment.getApplication()
+        val service = ComponentName("com.example.notes", "com.example.notes.Mcp")
+        shadowOf(app.packageManager).run {
+            installPackage(
+                PackageInfo().apply {
+                    packageName = service.packageName
+                    applicationInfo = ApplicationInfo().apply {
+                        packageName = service.packageName
+                        name = "Notes"
+                    }
+                    signingInfo = Shadow.newInstanceOf(SigningInfo::class.java)
+                    shadowOf(signingInfo).setSignatures(arrayOf(Signature("aa")))
+                },
+            )
+            addServiceIfNotPresent(service).exported = true
+            addIntentFilterForService(service, IntentFilter(Contract.SERVER))
+        }
+        activity.go(Place.Tab.PROGRAMS)
+        tap("Add a server")
+        assertTrue(sees("com.example.notes"))
+        picture("add")
+
+        // The app asks the user, and only then the hub knows of it.
+        tap("com.example.notes")
+        val asked = shadowOf(activity).nextStartedActivityForResult
+        assertEquals(Contract.AUTHORIZE, asked.intent.action)
+        assertTrue(hub.told.isEmpty())
+        shadowOf(activity).receiveResult(asked.intent, Activity.RESULT_CANCELED, null)
+        assertTrue(hub.told.isEmpty())
+        hub.reply = """{"ok":true}"""
+        tap("com.example.notes")
+        shadowOf(activity).receiveResult(shadowOf(activity).nextStartedActivityForResult.intent, Activity.RESULT_OK, null)
+        val added = JSONObject(hub.told.last())
+        assertEquals("add_app", added.getString("do"))
+        assertTrue(added.getString("address").startsWith("app:com.example.notes/com.example.notes.Mcp#"))
+        assertFalse("back in Programs", sees("By address"))
+
+        // By address: an error leaves what was written.
+        tap("Add a server")
+        fields().let { (name, address) ->
+            name.setText("Weather")
+            address.setText("https://example.com/mcp")
+        }
+        hub.reply = """{"ok":false,"error":"It doesn't answer."}"""
+        tap("Try it and add it")
+        assertTrue(sees("It doesn't answer."))
+        assertEquals("https://example.com/mcp", fields()[1].text.toString())
+        picture("error")
+    }
+
+    @Test
+    fun aServerShowsHowItIs() {
+        HubState.running(1)
+        fun server(state: String) = say(
+            """{"type":"state","broker":{"since":$now},"sessions":[],"grants":[],"blocks":[],"pending":[],"apps":[],"commands":[],
+            "resources":[],"connectors":[{"id":"c","name":"Notes","url":"app:com.example.notes/.Mcp#aa","tools":3,"enabled":true,
+              "resource_id":null,$state}]}""",
+        )
+        server(""""state":"active","error":null""")
+        activity.go(Place.Tab.PROGRAMS)
+        assertTrue(sees("3 commands"))
+        tap("Notes")
+        server(""""state":"unreachable","error":"the app stopped"""")
+        assertTrue(sees("It can't be used now: the app stopped"))
+        picture("unreachable")
+        tap("Try again")
+        assertEquals("""{"do":"retry","id":"c"}""", hub.told.last())
+        tap("Turn off")
+        assertEquals("""{"do":"enable","id":"c","on":false}""", hub.told.last())
+    }
+
+    @Test
+    fun anAppWithAnExtensionCanBeForgotten() {
+        HubState.running(1)
+        say(
+            """{"type":"state","broker":{"since":$now},"sessions":[],"grants":[],"blocks":[],"pending":[],"commands":[],"connectors":[],
+            "resources":[{"id":"r","name":"draw","resource":{"app":"Draw","title":"Sketch"},"origin":{"kind":"package",
+              "exe":"com.example.draw"},"key":"K","cache":"C","since":$now,"tools":["line"]}],
+            "apps":[{"key":"K","name":"Draw","exe":"com.example.draw","since":$now},{"key":"Z","name":"Old","exe":"com.example.old","since":$now}]}""",
+        )
+        activity.go(Place.Tab.PROGRAMS)
+        assertTrue("one connected, one away", sees("Sketch · 1 command") && sees("Old"))
+        picture("programs")
+        tap("Draw")
+        tap("Forget this app")
+        assertEquals("""{"type":"forget_app","key":"K"}""", hub.told.last())
     }
 
     @Test

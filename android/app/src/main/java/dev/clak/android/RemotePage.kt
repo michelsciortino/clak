@@ -98,22 +98,10 @@ class RemotePage(private val activity: MainActivity, private val ui: Ui) {
     }
 
     private fun field(into: LinearLayout, setting: Setting): EditText {
-        val name = ui.text(into, string(setting.label), size = R.dimen.text_small)
-        name.setPadding(0, ui.size(R.dimen.space_3), 0, 0)
-        val field = EditText(activity).apply {
-            id = View.generateViewId()
-            inputType = setting.type
-            // A secret that is already here isn't shown.
-            hint = string(if (setting.secret && settings.has(tunnel, setting)) R.string.saved else setting.hint)
-            if (!setting.secret) setText(settings.read(tunnel, setting))
-            minHeight = ui.size(R.dimen.target)
-            // Android makes the window again when the theme changes, and would keep what is written.
-            isSaveEnabled = false
-            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        }
-        name.labelFor = field.id
-        into.addView(field, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        return field
+        // A secret that is already here isn't shown.
+        val hint = if (setting.secret && settings.has(tunnel, setting)) R.string.saved else setting.hint
+        val value = if (setting.secret) "" else settings.read(tunnel, setting)
+        return ui.field(into, string(setting.label), value, setting.type, string(hint))
     }
 
     private fun turnOn() {

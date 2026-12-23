@@ -42,6 +42,11 @@ sealed interface Place {
     data class Question(val id: String) : Place
 
     data object Remote : Place
+
+    /** Adding an MCP server. */
+    data object Add : Place
+
+    data class Server(val id: String) : Place
 }
 
 /**
@@ -305,6 +310,25 @@ class MainActivity : Activity() {
         changed()
     }
 
+    /** An app asks the user whether Clak may use it. */
+    fun askApp(question: Intent, app: AppServers.Found) {
+        asking = app
+        // Without a question of its own, the app has nothing to ask.
+        runCatching { startActivityForResult(question, ASK_APP) }.onFailure { answered(true) }
+    }
+
+    @Deprecated("The replacement needs a library")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        if (code == ASK_APP) answered(result == RESULT_OK)
+    }
+
+    private fun answered(yes: Boolean) {
+        asking?.let { pages.servers.authorized(it, yes) }
+        asking = null
+    }
+
     /** Calls the hub, and [then] with its answer, on the main thread. */
     fun call(what: (java.util.function.Consumer<String>) -> Unit, then: (JSONObject) -> Unit) {
         runCatching {
@@ -314,6 +338,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val QUESTION = "question"
+        private const val ASK_APP = 1
 
         /** Whether the user is looking at Clak: then a question needs no notification. */
         var onScreen = false
@@ -322,6 +347,9 @@ class MainActivity : Activity() {
         // They outlive the window, which Android makes again when the theme changes.
         private var tab = Place.Tab.STATUS
         private val above = ArrayList<Place>()
+
+        /** The app that is asking the user. */
+        private var asking: AppServers.Found? = null
 
         /** The questions that have already opened by themselves. */
         private val shown = HashSet<String>()

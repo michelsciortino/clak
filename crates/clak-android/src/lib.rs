@@ -1,16 +1,22 @@
-//! The hub inside an Android app. A prototype: other apps reach it through the bound service,
-//! which says who they are, and the panel is the app's own screen, which gets what the desktop's
+//! The hub inside an Android app. A prototype: the programs are MCP servers, in the other apps or
+//! at an address (`servers`), and apps with an extension for Clak, which reach it through the
+//! bound service, that says who they are. The panel is the app's own screen, which gets what the desktop's
 //! gets. The agents are that screen too, to try a command as an agent would, and whoever signs
 //! in from outside while the user lets it (`clak-remote`).
 //! What comes next is in `docs/android.md`.
 
+mod apps;
 #[cfg(target_os = "android")]
 mod jni;
 mod remote;
 mod screen;
+mod servers;
 
 pub use screen::Screen;
+pub use servers::Key;
 
+use apps::Doors;
+use clak_connectors::ConnectorHub;
 use clak_hub::control_channel::panel_message;
 use clak_hub::{AgentIdentity, Hub, HubOptions, Outbox, Platform, Progress, requests};
 use clak_remote::Agents;
@@ -86,12 +92,14 @@ pub struct Running {
     /// Where the hub's replies to the panel go: the screen.
     panel: Outbox,
     access: Access,
+    servers: Arc<ConnectorHub>,
+    doors: Doors,
 }
 
 impl Running {
     /// Starts the hub on `home`, a folder of the app's own; `screen` is where it asks, and what
-    /// shows it.
-    pub fn start(home: &Path, screen: Screen) -> Result<Running, String> {
+    /// shows it; `key` encrypts the tokens of the MCP servers.
+    pub fn start(home: &Path, screen: Screen, key: &Key) -> Result<Running, String> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -102,6 +110,7 @@ impl Running {
             remote: agents.clone(),
         }));
         options.settings = false;
+        let timing = options.connector_timing;
         options.consent = Some(Arc::new(screen.clone()));
         let hub = runtime
             .block_on(Hub::try_start(home, options, None))
@@ -115,6 +124,11 @@ impl Running {
             agents,
             home.to_owned(),
         );
+        let doors = Doors::new(screen.clone());
+        let servers = {
+            let _inside = runtime.enter();
+            servers::start(hub.broker().clone(), home, key, timing, doors.clone())
+        };
         runtime.spawn(async move {
             while let Some(message) = messages.recv().await {
                 screen.panel(message);
@@ -125,6 +139,8 @@ impl Running {
             hub,
             panel,
             access,
+            servers,
+            doors,
         })
     }
 
@@ -160,6 +176,28 @@ impl Running {
     /// reply, when there is one, comes on the screen.
     pub fn panel(&self, message: &Map<String, Value>) {
         panel_message(self.hub.broker(), message, &self.panel, true);
+    }
+
+    /// What the user does about the MCP servers (`servers::act`); `done` gets how it went.
+    pub fn servers(&self, message: Map<String, Value>, done: impl FnOnce(Value) + Send + 'static) {
+        let servers = self.servers.clone();
+        self.runtime
+            .spawn(async move { done(servers::act(&servers, &message).await) });
+    }
+
+    /// The answer to the news `open`: the socket on which the app speaks, or why there isn't one.
+    #[cfg(unix)]
+    pub fn opened(&self, id: &str, socket: Result<std::os::fd::OwnedFd, String>) {
+        let _inside = self.runtime.enter();
+        let stream = socket.and_then(|socket| {
+            let socket = std::os::unix::net::UnixStream::from(socket);
+            let ready = socket.set_nonblocking(true);
+            ready
+                .and_then(|()| tokio::net::UnixStream::from_std(socket))
+                .map(|stream| Box::new(stream) as Box<dyn clak_connectors::apps::Stream>)
+                .map_err(|e| e.to_string())
+        });
+        self.doors.opened(id, stream);
     }
 
     /// What the user does about remote access: `{"do": "on", "tunnel", …}` with the
@@ -215,7 +253,10 @@ impl Running {
     }
 
     pub fn stop(self) {
-        self.runtime.block_on(self.hub.stop());
+        self.runtime.block_on(async {
+            self.servers.stop("hub closed").await;
+            self.hub.stop().await;
+        });
     }
 }
 

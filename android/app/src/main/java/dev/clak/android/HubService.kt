@@ -20,6 +20,7 @@ import java.util.concurrent.Executors
 class HubService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val notices by lazy { Notices(this) }
+    private val apps by lazy { AppServers(this) }
     private var stopping = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -47,7 +48,7 @@ class HubService : Service() {
         notices.clearStopped()
         val home = File(filesDir, "hub").path
         hubThread.execute {
-            val started = runCatching { Clak.hub.start(home) }
+            val started = runCatching { Clak.hub.start(home, Vault.hubKey(this)) }
             main.post {
                 started.onSuccess {
                     // Two taps are one hub, and one thread that listens to it.
@@ -91,6 +92,7 @@ class HubService : Service() {
         val failed = HubState.error
         HubState.stopped(failed)
         ConnectService.letGo(this)
+        apps.closeAll()
         hubThread.execute { Clak.hub.stop() }
         super.onDestroy()
     }
@@ -101,6 +103,7 @@ class HubService : Service() {
             val news = JSONObject(Clak.hub.next() ?: return)
             val question = news.optJSONObject("ask")
             val message = news.optJSONObject("panel")
+            val app = news.optJSONObject("open")
             main.post {
                 if (question != null) {
                     // On screen, the question itself; otherwise its notification.
@@ -109,6 +112,10 @@ class HubService : Service() {
                 } else if (message != null) {
                     HubState.told(message)
                     if (message.getString("type") == "remote" && !stopping) notices.update()
+                } else if (app != null) {
+                    apps.open(app.getString("id"), app.getString("address"))
+                } else if (news.has("close")) {
+                    apps.close(news.getString("close"))
                 } else {
                     val id = news.getString("withdrawn")
                     notices.withdraw(id)

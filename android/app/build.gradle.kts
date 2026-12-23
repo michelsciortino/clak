@@ -35,12 +35,6 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            // Robolectric downloads its Android by itself: -ProbolectricRepo=… if not from Maven Central.
-            all { test ->
-                providers.gradleProperty("robolectricRepo").orNull?.let {
-                    test.systemProperty("robolectric.dependency.repo.url", it)
-                }
-            }
         }
     }
 
@@ -115,8 +109,24 @@ androidComponents {
     }
 }
 
+// The Android the pages are tested on. Robolectric would download it by itself while the tests run,
+// and fail them at the first error of the network: Gradle tries again, and caches it.
+val simulatedAndroid = configurations.create("simulatedAndroid") { isTransitive = false }
+val simulator = tasks.register<Sync>("simulator") {
+    from(simulatedAndroid)
+    into(layout.buildDirectory.dir("simulator"))
+}
+tasks.withType<Test>().configureEach {
+    inputs.files(simulator)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", layout.buildDirectory.dir("simulator").get().asFile.path)
+}
+
 dependencies {
+    // The version of Robolectric's for the sdk in PagesTest.
+    simulatedAndroid("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7")
     implementation(project(":kit"))
+    implementation(project(":mcp"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16")
 }
