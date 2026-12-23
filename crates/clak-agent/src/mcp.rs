@@ -287,14 +287,48 @@ pub fn answer(parameters: &Object, response: &Object) -> Object {
         Some("commands") => result(&render::commands(response, Style::Mcp, false), false),
         // Text and image blocks pass through as they are: MCP already knows them.
         _ => match render::blocks(response.get("content")) {
-            Some(blocks) => {
+            Some(blocks) if !blocks.is_empty() => {
                 let content: Vec<Value> = blocks
                     .into_iter()
                     .map(|b| Value::Object(b.clone()))
                     .collect();
                 object(json!({"content": content, "isError": is_error}))
             }
-            None => result(&render::result(response.get("content")), is_error),
+            _ => {
+                let text = render::result(response.get("content"));
+                // An empty answer looks like one that got lost on the way.
+                let text = match (text.trim().is_empty(), is_error) {
+                    (false, _) => text,
+                    (true, false) => "The command ran, and returned nothing.".into(),
+                    (true, true) => "The command failed, and didn't say why.".into(),
+                };
+                result(&text, is_error)
+            }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_that_returns_nothing_says_so() {
+        let parameters = object(json!({"name": "run", "arguments": {}}));
+        let said = |content: Value, is_error: bool| {
+            let response = object(json!({"ok": true, "content": content, "is_error": is_error}));
+            let result = answer(&parameters, &response);
+            assert_eq!(result["isError"], is_error);
+            result["content"][0]["text"].as_str().unwrap().to_owned()
+        };
+        for nothing in [json!(""), Value::Null] {
+            assert!(
+                said(nothing.clone(), false).contains("returned nothing"),
+                "{nothing}"
+            );
+        }
+        assert!(said(json!(""), true).contains("failed"));
+        assert_eq!(said(json!("a note"), false), "a note");
+        assert_eq!(said(json!([]), false), "[]");
     }
 }
