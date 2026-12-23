@@ -1,0 +1,256 @@
+# Clak on Android (proposal)
+
+**Status: draft for discussion.** Written against `main` at `e80d47a` (0.4). Of what follows,
+a prototype has the hub in a foreground service, the bound service for the apps, the
+questions, a test app, and remote access, which is off until the user turns it on. Claude has
+used the test app through it. Remote access was written to be tried, on a branch of a fork: whether it belongs in Clak, and the
+security section, are still to be agreed.
+
+## Goal
+
+Run the hub on an Android phone, so that:
+
+1. apps on the phone offer their commands to Clak, as desktop programs do;
+2. an agent reaches all of them through **one remote MCP server**, whichever agent it is;
+3. the user decides on the phone which app each agent may use, and which commands.
+
+The first real program is a RAW photo editor: the agent reads a small preview, sets the
+controls and exports, while the RAW files stay on the phone.
+
+```text
+agent  ──HTTPS──▶ tunnel ──▶ Clak for Android ──Binder──▶ app A (photo editor)
+                              hub + MCP server └─Binder──▶ app B
+                                    │
+                                    └─▶ notification: the user allows or denies
+```
+
+Out of scope for the first version: agents that run on the phone, `clak` on Android's
+command line, MCP servers over stdio, controlling apps that have no Clak extension.
+
+## What we can keep
+
+- **The hub.** It builds for Android and runs on a phone (`crates/clak-android`). Its one
+  change is `Hub::connect`, for a connection that doesn't come through the port.
+- **The three tools.** `clak-shim` offers `programs`, `commands` and `run`, and they never
+  change. A remote server needs exactly this: a new app doesn't change the agent's tool list.
+- **Images in results.** The shim already passes them through.
+- **The question's link.** `HubOptions::question_link` answers an agent at once while the
+  question stays open. A notification can work the same way.
+- **The traits.** `Platform`, `ConsentPrompt` and `SecretBox` are where Android plugs in.
+
+## What has to change
+
+### 1. A remote MCP server
+
+`clak-shim` speaks MCP over stdio only. Hosted agents connect from their own servers (Claude's
+custom connectors, from Anthropic's), never from the phone itself. So there is a crate, `clak-remote`, with:
+
+- **Streamable HTTP**, behind a tunnel: one request, one JSON answer, no session, no stream;
+- **OAuth**: protected resource metadata, authorization server metadata, PKCE with S256,
+  Dynamic Client Registration, short access tokens and rotating refresh tokens, as MCP's
+  specification asks. Nothing in it is for one agent only; Claude's
+  [requirements](https://claude.com/docs/connectors/building/authentication) are among those
+  it meets.
+
+Both transports use the same messages and the same three tools (`clak-agent`'s `mcp`).
+
+Agents give a call a limit: Claude, 240 seconds
+([limits](https://claude.com/docs/connectors/building)). Clak answers within 200, saying that
+it may have been waiting for the user; a question is withdrawn after 120.
+
+**Signing in.** The authorization page is public, so opening it must not be enough:
+
+- it works only for ten minutes after the user chooses "Connect an agent" on the phone, and
+  for one sign-in;
+- it shows a number, and the user allows the same number in Clak on the phone. No password;
+- the question shows where the agent signs in from, which is where the code goes: a site, a
+  program on the computer, or an app with links of its own. An agent chooses its name; it can't
+  choose this and still receive the code.
+
+An access token lasts an hour, a refresh token thirty days from its last use, and changes at
+every use; using an old one ends the access. The file, `remote.json`, has only their hashes.
+
+#### Tunnels
+
+`Remote` knows only the trait `Tunnel`: something that opens, has an address, and gives
+connections. A new kind is a file in `clak-remote/src/tunnel`, a line in `tunnel::named`, and its
+fields in the app's `Tunnels.kt`. There are two:
+
+| | ngrok | A tunnel of yours |
+| --- | --- | --- |
+| What it is | ngrok's library, inside Clak | An address, and a port of this phone where Clak listens |
+| It needs | An account, and its authtoken | Something on the phone that brings the address to the port |
+| The address | The account's, always the same | Yours |
+| Who can read what passes | ngrok | Whoever ends the encryption |
+
+**Cloudflare** goes with the second one. Its named tunnels have a stable address and need a
+domain on Cloudflare; the quick ones need nothing, but change address each time, and the agent
+would have to be connected again. `cloudflared` runs on the phone, for example in Termux, with
+the service `http://127.0.0.1:8787`, or the port written in Clak. This has not been tried yet.
+
+Only this phone reaches the port, and what comes to it needs a token like the rest. The secrets
+of a tunnel are kept encrypted, and the app says who can read what passes before the user turns
+it on.
+
+**Tailscale:** being in the user's tailnet isn't enough, because a hosted agent isn't in it: only
+Funnel has a public address. Its relays can't decrypt the traffic, which ngrok and Cloudflare
+can. It needs a platform with Tailscale's command line, so not its Android app; TailSocks, a
+community app, says it has Funnel on Android, and would go with "A tunnel of yours". To be tried;
+if it is good, a file of its own could follow.
+
+### 2. Who is asking: agents
+
+`Platform::agent_of` starts from a process id, and `AgentIdentity` is keyed by
+`pid:started`. A remote client has no process here, so `AgentIdentity::remote` has pid 0, which
+no agent's process has, and a number for each session. An enum with the two kinds would be
+clearer, and touches every place that builds an identity: to be decided together.
+
+- The HTTP server makes the identity from the verified token. Nothing in the request's body
+  can choose it.
+- Its session is alive until an hour after its last call, or until the user revokes it. The
+  questions say so, instead of "when the agent exits".
+- The sign-in counts as the permission to connect. Each program, and each command that isn't
+  approved, still asks.
+- **A limit to accept:** the conversations of a hosted agent share one sign-in, so "for this session" can't
+  mean one conversation: it means that hour.
+
+### 3. Who is answering: apps
+
+On Linux, `attest_loopback` finds a program through `/proc/net/tcp`. Since Android 10 apps
+can't read `/proc/net`
+([privacy changes](https://developer.android.com/about/versions/10/privacy/changes)), and
+an app can't read another app's files, so it can't read `daemon.json` either.
+
+So there is a **bound service** instead of the port and the token (`ConnectService`).
+
+1. The app binds to Clak's service.
+2. Clak reads the caller with `Binder.getCallingUid()`, then its package and the SHA-256 of
+   its signing certificate from `PackageManager`.
+3. Clak returns one end of a socket pair. The current protocol runs on it, unchanged.
+
+An app is remembered by package **and** certificate: an update keeps its permission, a
+different app with the same name doesn't get it. UIDs shared by several packages are refused.
+
+In `clak-hub`, `app_channel::serve` takes any stream and says where the origin comes from:
+from the two ports, as before, or already attested. The desktop behaves as it did.
+
+The app side is a small Kotlin library, `android/kit`: bind, register, offer commands, answer
+calls. `android/sample` is the smallest app that uses it.
+
+**Awake.** Android freezes the apps that aren't in front, and a frozen app doesn't answer a
+command. While an app is connected, Clak binds to a service of the library in that app, and
+so lends it the priority of its own foreground service. An app can hold this only as long as it
+keeps the connection's binder; one the user denied should lose it at once, and today it
+is the library, not Clak, that lets go.
+
+### 4. Questions
+
+What the hub has to show waits in a queue (`clak-android`'s `Screen`) until Kotlin takes it: its
+questions, and what the desktop's panel gets, the state and the log. So the app has the
+desktop's tabs, Status, Programs, Log and Settings, in one window (`MainActivity`, `Pages`).
+
+A question opens as a page of that window when Clak is on screen; otherwise there is a
+notification, which opens it. **Allow** exists only on the page, after unlocking the phone;
+**Deny** is also on the notification. Leaving the page isn't an answer: the question waits in
+Status, and in its notification once the user leaves Clak, until the hub withdraws it after
+120 seconds. Without permission to post notifications, the hub can ask only while Clak is
+open, and says so.
+
+The question has the same parts, order and words as on the desktop:
+see [the design system](design-system.md).
+
+### 5. Living in the background
+
+The hub runs in a foreground service with a visible notification and a Stop button, until the
+user stops it. If Android ends the process to make room, it starts the service again; if it
+doesn't allow that, a notification says that the hub has stopped. Some makers' battery savers
+end apps anyway: Clak can't prevent it, only be excluded from them in the phone's settings.
+Since Android 14 the notification can be swiped away, and the hub keeps running.
+
+Its type is `specialUse`, to be confirmed: `dataSync` is limited to
+[6 hours in 24](https://developer.android.com/develop/background-work/services/fgs/timeout)
+for apps that target Android 15; `specialUse` needs a justification on Google Play.
+
+Remote access is **off by default**, turned on by the user, and off again after twelve hours,
+or when the hub stops. While it is on, the notification says so.
+
+### 6. Secrets
+
+Tokens and keys go in a `FileBox` with a `BlobCipher` whose key is in the Android Keystore.
+Clak's data is excluded from Android's cloud backup.
+
+## Security
+
+Today the hub listens on loopback only, and that is a promise of the README. This proposal
+adds a way in from the internet, so it is a separate crate (`clak-remote`) that only the
+Android app uses: the desktop builds don't include it unless we decide so.
+
+| Risk | Answer |
+| --- | --- |
+| Someone finds the tunnel's address | No tool without a token; the sign-in needs the user twice on the phone. They can still use up the tunnel's monthly requests |
+| Someone tricks the user into signing them in | The question shows where the access goes, but another person's Claude has the same address as the user's: the number, and the ten minutes, are what stops that |
+| A token is stolen | Short life, rotation, one tap to revoke; new apps and commands still ask |
+| Text in a photo or a file misleads the agent | Permissions per app and per command; writes ask by default |
+| An app pretends to be another | UID and signing certificate, read from the system |
+| The tunnel's provider reads the traffic | Stated clearly in the app; see the open questions |
+| A bypass is left on | No bypass for remote agents |
+| A remote agent widens its own access | `settings` isn't offered to remote agents |
+
+## Where we are
+
+On a phone, with the first prototype: the hub starts, the test app connects after the user's
+yes, and its three commands run, the one that returns a picture included.
+
+Remote access works in the tests, over real HTTP on loopback: discovery, sign-in, a command that
+returns a picture, refresh, revocation. On a phone, through ngrok, Claude signed in and used the
+test app from a conversation: it read the note, added a line, and got the picture back.
+
+To be tried: the hub and a connected app after some time with the screen off; what the
+makers' battery savers do; Android stopping the process and starting it again; the tunnel when
+the phone goes from Wi-Fi to mobile data, or sleeps.
+
+Next: the agreement on the security section, and a try of the photo engine on a phone.
+
+## Building the prototype
+
+It needs JDK 21, the Android SDK with the NDK named in `android/app/build.gradle.kts`, and Rust's
+two targets:
+
+```bash
+rustup target add aarch64-linux-android x86_64-linux-android
+cd android && ./gradlew assembleDebug
+```
+
+`./gradlew :app:testDebugUnitTest` goes through the pages on a simulated phone, without the native
+library, and leaves pictures of them in `android/app/build/pages`.
+
+`.github/workflows/android.yml` does the same and keeps the APK as an artifact of the run.
+It is signed with that run's own debug key: before installing a newer one, uninstall the
+one on the phone. A release needs a key of ours, and is not set up.
+
+## Steps
+
+Each one is a pull request of its own.
+
+1. **Hub** (done): `app_channel::serve` on any attested stream. No change in behaviour.
+2. **Agent** (done): the shim's messages in a module shared by the transports. No change in behaviour.
+3. **Android prototype** (done): the hub in an app, the bound service,
+   the questions, the panel, and a test app. Its commands are called from Clak's own screen,
+   directly or as an agent would, with its questions, without internet.
+4. **Remote access** (done): the remote identity, Streamable HTTP, OAuth, the tunnel.
+5. **End to end** (done): an agent runs the test app's command through a tunnel.
+6. **The photo editor**, as a separate project.
+
+Steps 1 to 3 don't expose anything to the network. Step 4 should reach `main` only once we
+agree on the security section.
+
+## Open questions
+
+1. Does remote access belong in Clak, or in a separate project that uses its crates?
+2. If it does, should the desktop have it too?
+3. Which tunnel should be the first choice? ngrok is the simplest without a domain; Cloudflare
+   inside the app would mean carrying `cloudflared`, which is in Go.
+4. Tauri for the Android app, to share `ui/`, or Kotlin with the hub as a library? The bound
+   service and the notifications need Kotlin either way.
+5. Google Play, or APK and F-Droid only? It decides the foreground service's type.
+6. The oldest Android version to support. Android 10 is a natural minimum.

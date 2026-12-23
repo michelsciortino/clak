@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Clak test app</string>
+    <string name="note_hint">A note the agent can read and add to</string>
+    <string name="connect">Connect to Clak</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="disconnected">Not connected</string>
+    <string name="waiting">Waiting for permission in Clak…</string>
+    <string name="connected">Connected: agents can use it</string>
+    <string name="denied">Clak: not allowed</string>
+    <string name="unavailable">Clak isn\'t installed, or its hub isn\'t running</string>
+</resources>

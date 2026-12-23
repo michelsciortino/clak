@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Clak</string>
+    <string name="status">Status</string>
+    <string name="programs">Programs</string>
+    <string name="log">Log</string>
+    <string name="settings">Settings</string>
+    <string name="back">Back</string>
+    <string name="question">Question</string>
+
+    <string name="hub_stopped">Hub stopped</string>
+    <string name="hub_running">Hub running</string>
+    <string name="hub_failed">The hub didn\'t start</string>
+    <string name="hub_running_detail">On this phone, until you stop it</string>
+    <string name="hub_reachable">Agents can reach it from the internet</string>
+    <string name="hub_stopped_detail">Start it to let agents use the apps on this phone.</string>
+    <string name="stopped_by_android">Android stopped it. Open Clak to start it again.</string>
+    <string name="started">Started %1$s</string>
+    <string name="start">Start the hub</string>
+    <string name="stop">Stop the hub</string>
+    <string name="stop_short">Stop</string>
+
+    <string name="needs_you">Needs you</string>
+    <string name="waiting_answer">Waiting for your answer</string>
+    <string name="silent">Notifications are off</string>
+    <string name="silent_detail">Clak can only ask you while it is open.</string>
+    <string name="agents">Agents</string>
+    <string name="no_agents">No agents connected. Connect one in Settings, Remote access, or try a command as an agent, from its page.</string>
+    <string name="connected_when">Connected %1$s</string>
+    <string name="no_programs_in_use">No programs in use</string>
+    <string name="not_used">Not used yet</string>
+    <string name="last_call">%1$s · last %2$s</string>
+    <string name="revoke">Revoke</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="blocked">Blocked for %1$s</string>
+    <string name="unblock">Unblock</string>
+
+    <string name="connected">Connected</string>
+    <string name="allowed_apps">Allowed, not connected</string>
+    <string name="no_programs">No app is connected. Open one that works with Clak and connect it from there.</string>
+    <string name="hub_needed">The hub is stopped: start it in Status.</string>
+    <string name="allowed_when">Allowed %1$s</string>
+    <string name="forget">Forget this app</string>
+    <string name="forget_detail">It will have to ask you again to connect.</string>
+    <string name="commands">Commands</string>
+    <string name="gone">This app has disconnected.</string>
+
+    <string name="state_approved">Approved</string>
+    <string name="state_approved_detail">Runs for the agents you let use this app, until the command changes</string>
+    <string name="state_ask">Ask every time</string>
+    <string name="state_ask_detail">Each call asks you</string>
+    <string name="state_off">Disabled</string>
+    <string name="state_off_detail">Agents can\'t run it, nor see it</string>
+    <string name="who_may">When an agent runs it</string>
+    <string name="try_it">Try it</string>
+    <string name="run">Run</string>
+    <string name="run_as_agent">Run as an agent, with its questions</string>
+    <string name="running">Running…</string>
+    <string name="result">Result</string>
+    <string name="not_run">The command didn\'t run</string>
+    <string name="empty_result">It returned nothing.</string>
+
+    <string name="no_log">No activity yet</string>
+
+    <string name="notifications">Notifications</string>
+    <string name="notifications_detail">For the questions, and to see that the hub is running</string>
+    <string name="battery">Battery</string>
+    <string name="battery_ok">Android lets Clak run in the background</string>
+    <string name="battery_detail">If the hub stops by itself, exclude Clak from battery optimization</string>
+    <string name="remote">Remote access</string>
+    <string name="remote_off">Off</string>
+    <string name="remote_off_detail">Only the apps on this phone can reach the hub.</string>
+    <string name="remote_on">On: agents can reach this phone</string>
+    <string name="remote_until">Until %1$s, or until you turn it off</string>
+    <string name="remote_starting">Opening the tunnel…</string>
+    <string name="remote_turn_on">Turn on</string>
+    <string name="remote_turn_off">Turn off</string>
+    <string name="cancel">Cancel</string>
+    <string name="tunnel">Tunnel</string>
+    <string name="tunnel_forget">Forget these settings</string>
+    <string name="saved">Saved on this phone</string>
+    <string name="needed">This is needed</string>
+    <string name="ngrok">ngrok</string>
+    <string name="ngrok_detail">Built in, with an address that stays the same. You need an account of yours at ngrok, and its authtoken.</string>
+    <string name="ngrok_reads">ngrok can read what passes: what agents ask, and what your apps answer.</string>
+    <string name="ngrok_help">Get the authtoken from ngrok</string>
+    <string name="token">Authtoken</string>
+    <string name="token_hint">Paste it here</string>
+    <string name="domain">Domain, if you want one of yours</string>
+    <string name="domain_hint">The one of your account</string>
+    <string name="own">A tunnel of yours</string>
+    <string name="own_detail">One you run, such as Cloudflare\'s with a domain: it brings your address to a port of this phone, where Clak listens.</string>
+    <string name="own_reads">Unless the encryption ends on this phone, whoever runs the tunnel can read what passes.</string>
+    <string name="own_help">How to set it up</string>
+    <string name="own_address">Public address</string>
+    <string name="own_address_hint">https://clak.example.com</string>
+    <string name="port">Port on this phone</string>
+    <string name="port_hint">8787</string>
+    <string name="address">Address for the agent</string>
+    <string name="address_detail">Give it to the agent as a remote MCP server. Some call it a custom connector, and add it only from a computer.</string>
+    <string name="copy">Copy</string>
+    <string name="share">Share</string>
+    <string name="sign_in">Sign-in</string>
+    <string name="sign_in_detail">Nobody new can sign in until you say so here. Do it just before you connect the agent.</string>
+    <string name="connect_agent">Connect an agent</string>
+    <string name="pairing">Waiting for the agent</string>
+    <string name="pairing_detail">Until %1$s. Connect it now: its page and this phone will show the same number.</string>
+    <string name="signed_in">Signed in</string>
+    <string name="signed_in_when">Signed in %1$s</string>
+    <string name="used_when">Last used %1$s</string>
+    <string name="about">About</string>
+    <string name="version">Clak for Android, a prototype. Version %1$s.</string>
+
+    <string name="channel_hub">Hub running</string>
+    <string name="channel_questions">Questions</string>
+    <string name="question_waiting">Clak has a question for you</string>
+    <string name="review">Review</string>
+    <string name="deny">Deny</string>
+    <string name="allow">Allow</string>
+    <string name="allow_once">Allow once</string>
+    <string name="allow_session">Allow session</string>
+    <string name="approve">Approve</string>
+
+    <string name="just_now">just now</string>
+    <plurals name="minutes_ago">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d min ago</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <plurals name="command_count">
+        <item quantity="one">%d command</item>
+        <item quantity="other">%d commands</item>
+    </plurals>
+    <plurals name="calls">
+        <item quantity="one">%d call</item>
+        <item quantity="other">%d calls</item>
+    </plurals>
+</resources>

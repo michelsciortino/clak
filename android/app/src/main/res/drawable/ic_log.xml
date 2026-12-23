@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "log" in ui/panel-kit.js. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:tint="#000000"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path android:pathData="M4.5,1.5 h7 a2,2 0 0,1 2,2 v9 a2,2 0 0,1 -2,2 h-7 a2,2 0 0,1 -2,-2 v-9 a2,2 0 0,1 2,-2 z M5,5 h6 M5,8 h6 M5,11 h4" android:strokeColor="#000000" android:strokeWidth="1.4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

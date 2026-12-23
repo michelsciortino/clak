@@ -17,7 +17,8 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
@@ -50,15 +51,33 @@ pub async fn accept(
         };
         // A connection aborted before being accepted does not stop listening.
         let Ok((stream, _)) = accepted else { continue };
-        tracker.spawn(serve(stream, broker.clone(), stop.clone()));
+        let _ = stream.set_nodelay(true);
+        let (Ok(peer), Ok(local)) = (stream.peer_addr(), stream.local_addr()) else {
+            continue;
+        };
+        let source = Source::Loopback {
+            peer: peer.port(),
+            local: local.port(),
+        };
+        tracker.spawn(serve(stream, source, broker.clone(), stop.clone()));
     }
 }
 
-async fn serve(stream: TcpStream, broker: Broker, stop: CancellationToken) {
-    let _ = stream.set_nodelay(true);
-    let (Ok(peer), Ok(local)) = (stream.peer_addr(), stream.local_addr()) else {
-        return;
-    };
+/// How the hub knows who is on the other side.
+#[derive(Clone)]
+pub(crate) enum Source {
+    /// Anyone on this computer can open the port: the token says that the program can read
+    /// the user's files, the two ports let the system say which one it is.
+    Loopback { peer: u16, local: u16 },
+    /// The system said who it is before giving the connection to the hub (on Android, the
+    /// bound service): this is its origin. No token: nobody else can hold this stream.
+    Attested(Value),
+}
+
+pub(crate) async fn serve<S>(stream: S, from: Source, broker: Broker, stop: CancellationToken)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE_BYTES))
         .max_frame_size(Some(MAX_MESSAGE_BYTES));
@@ -138,17 +157,7 @@ async fn serve(stream: TcpStream, broker: Broker, stop: CancellationToken) {
         let Ok(Value::Object(message)) = json::parse(&raw) else {
             break;
         };
-        match handle(
-            &broker,
-            &outbox,
-            &mut app,
-            &mut permission,
-            &message,
-            peer.port(),
-            local.port(),
-        )
-        .await
-        {
+        match handle(&broker, &outbox, &mut app, &mut permission, &message, &from).await {
             Ok(Flow::Continue) => {}
             Ok(Flow::Close(reason)) => {
                 close_reason = reason;
@@ -190,14 +199,13 @@ async fn handle(
     app: &mut Option<String>,
     permission: &mut CancellationToken,
     message: &Map<String, Value>,
-    peer_port: u16,
-    local_port: u16,
+    from: &Source,
 ) -> Result<Flow, Malformed> {
     let kind = message.get("type").and_then(Value::as_str);
 
     // Registration happens once per connection.
     if kind == Some("register") && app.is_none() {
-        if !broker.token_matches(message.get("token")) {
+        if matches!(from, Source::Loopback { .. }) && !broker.token_matches(message.get("token")) {
             broker.run(|_| outbox.send(error("invalid token")));
             return Ok(Flow::Drop);
         }
@@ -217,12 +225,16 @@ async fn handle(
         let manifest = wire::parse_tools(wire::required(message, "tools")?)?;
         let tools = wire::active(manifest.clone(), message.get("active"))?;
         let resource = ResourceDef::from_json(wire::required(message, "resource")?)?;
-        // Slow, and outside the lock: meanwhile the hub serves the others.
-        let platform = broker.options().platform.clone();
-        let origin =
-            tokio::task::spawn_blocking(move || platform.attest_loopback(peer_port, local_port))
-                .await
-                .unwrap_or_else(|_| json!({}));
+        let origin = match from {
+            Source::Attested(origin) => origin.clone(),
+            // Slow, and outside the lock: meanwhile the hub serves the others.
+            &Source::Loopback { peer, local } => {
+                let platform = broker.options().platform.clone();
+                tokio::task::spawn_blocking(move || platform.attest_loopback(peer, local))
+                    .await
+                    .unwrap_or_else(|_| json!({}))
+            }
+        };
         let Some((key, approve)) =
             admit(broker, outbox, &resource, &origin, &tools, permission).await
         else {

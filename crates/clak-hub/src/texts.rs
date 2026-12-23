@@ -27,7 +27,10 @@ pub fn session(id: String, agent: &AgentIdentity, cwd: Option<&str>) -> ConsentR
         what: vec![],
         tools: vec![],
         warning: None,
-        note: "Access ends when this process exits. Each program needs separate permission.".into(),
+        note: format!(
+            "Access ends when {}. Each program needs separate permission.",
+            its_end(agent)
+        ),
         about: About::default().agent(agent),
     }
 }
@@ -74,7 +77,8 @@ pub fn use_settings(
         tools: tools_of(app),
         warning: None,
         note: format!(
-            "Access ends when this agent exits. Clak asks before each change and hides tokens and passwords.{also}"
+            "Access ends when {}. Clak asks before each change and hides tokens and passwords.{also}",
+            its_end(agent)
         ),
         about: About::default().agent(agent).app(app),
     }
@@ -153,7 +157,8 @@ pub fn use_app(id: String, q: &UseQuestion) -> ConsentRequest {
         tools,
         warning: insecure(app),
         note: format!(
-            "Access lasts until the agent exits{instances}. You can revoke it in Status. Unapproved commands still need your permission.{also}"
+            "Access lasts until {}{instances}. You can revoke it in Status. Unapproved commands still need your permission.{also}",
+            its_end(agent)
         ),
         arguments: vec![],
         choices: Some(Choices {
@@ -228,10 +233,13 @@ pub fn call(id: String, q: &CallQuestion) -> ConsentRequest {
         }],
         warning: (!warning.is_empty()).then(|| warning.join(" ")),
         note: if q.approvable {
-            "Session access ends when the agent exits. Approval applies to all authorized agents until the command changes."
+            format!(
+                "Session access ends when {}. Approval applies to all authorized agents until the command changes.",
+                its_end(agent)
+            )
         } else {
-            "Session access ends when the agent exits."
-        }.into(),
+            format!("Session access ends when {}.", its_end(agent))
+        },
         arguments: arguments(q.arguments, tool),
         choices: Some(Choices {
             scopes: [
@@ -570,8 +578,10 @@ pub fn app(
     remembered: bool,
 ) -> ConsentRequest {
     let exe = origin.get("exe").and_then(Value::as_str);
+    // On Android a program is an installed package, not a file.
+    let package = origin.get("kind").and_then(Value::as_str) == Some("package");
     let mut who = vec![ConsentLine::new(
-        "Executable",
+        if package { "Package" } else { "Executable" },
         exe.unwrap_or("not identified"),
     )];
     if exe.is_some() {
@@ -647,7 +657,10 @@ pub fn app(
             .collect(),
         warning,
         note: if remembered {
-            "Clak remembers this executable. You can forget it in Programs. Each agent still needs permission to use it.".into()
+            format!(
+                "Clak remembers this {}. You can forget it in Programs. Each agent still needs permission to use it.",
+                if package { "app" } else { "executable" }
+            )
         } else {
             "Valid this time only. Each agent will still have to ask to use it.".into()
         },
@@ -655,7 +668,25 @@ pub fn app(
     }
 }
 
+/// What ends an agent's session, after «when» or «until».
+fn its_end(agent: &AgentIdentity) -> &'static str {
+    if agent.is_remote() {
+        "an hour has passed since it last used Clak"
+    } else {
+        "the agent exits"
+    }
+}
+
 fn who(agent: &AgentIdentity, cwd: Option<&str>) -> Vec<ConsentLine> {
+    if agent.is_remote() {
+        return vec![
+            ConsentLine::new("Agent", agent.name.clone()),
+            ConsentLine::new(
+                "From",
+                format!("{}, over the internet", agent.chain.join(" ← ")),
+            ),
+        ];
+    }
     let process = match agent.started_at {
         Some(at) if agent.started > 0 => match Local.timestamp_opt(at as i64, 0).single() {
             Some(local) => format!(

@@ -1,0 +1,128 @@
+# Build the Android app (docs/android.md) and keep the APK as an artifact of the run.
+# It is a debug build: nothing here signs or publishes a release, or needs a secret.
+name: Android
+
+on:
+  pull_request:
+    paths: &paths
+      - "android/**"
+      - "crates/clak-android/**"
+      - "crates/clak-agent/**"
+      - "crates/clak-hub/**"
+      - "crates/clak-remote/**"
+      - "crates/clak-wire/**"
+      - Cargo.lock
+      - Cargo.toml
+      - rust-toolchain.toml
+      - scripts/android-colors.mjs
+      - ui/clak.css
+      - .github/actions/setup-rust/**
+      - .github/workflows/android.yml
+  # main also saves the caches, which every branch restores. feat/android gets its APK
+  # without a pull request.
+  push:
+    branches: [main, feat/android]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# No debug info: less to link, and a smaller cache.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Colors
+        run: node scripts/android-colors.mjs --check
+
+      # Its cache has the dependencies for this computer and for both kinds of phone.
+      - uses: ./.github/actions/setup-rust
+        with:
+          target: aarch64-linux-android
+
+      # The libraries, Gradle itself, and the Android that the pages are tested on.
+      - name: Restore Gradle's cache
+        id: gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &gradle |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/*/transforms
+            ~/.gradle/wrapper/dists
+            ~/.m2/repository/org/robolectric
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+
+      # The versions are the ones in android/app/build.gradle.kts and rust-toolchain.toml.
+      - name: SDK and NDK
+        shell: bash
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          rustup target add x86_64-linux-android
+          gradle=android/app/build.gradle.kts
+          ndk=$(sed -nE 's/^val ndk = "(.+)"$/\1/p' "$gradle")
+          api=$(sed -nE 's/^ *compileSdk = ([0-9]+)$/\1/p' "$gradle")
+          [[ -n "$ndk" && -n "$api" ]] || exit 1
+          # Every license is already accepted on the runner but, at times, a new one.
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "platforms;android-$api" > /dev/null
+
+      - name: The hub, an app and the user's answers
+        run: cargo test --locked -p clak-android -p clak-remote
+
+      - name: The hub the library is tested against
+        run: cargo build --locked -p clak-daemon
+
+      - name: APKs, lint, the pages' and the library's tests
+        working-directory: android
+        env:
+          CLAK_DAEMON: ${{ github.workspace }}/target/debug/clak-daemon
+        run: ./gradlew --no-daemon -PclakBuild=${{ github.run_number }} assembleDebug lintDebug testDebugUnitTest
+
+      - name: Save Gradle's cache
+        if: github.ref == 'refs/heads/main' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *gradle
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
+
+      # Phones with 16 KB memory pages refuse libraries aligned to 4 KB.
+      - name: Native libraries
+        shell: bash
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          unzip -q "$apk" 'lib/*' -d "$RUNNER_TEMP/apk"
+          for abi in arm64-v8a x86_64; do
+            library="$RUNNER_TEMP/apk/lib/$abi/libclak_android.so"
+            if readelf -lW "$library" | awk '$1 == "LOAD" && $NF != "0x4000" { exit 1 }'; then
+              echo "$abi: aligned to 16 KB"
+            else
+              echo "$abi: not aligned to 16 KB"
+              exit 1
+            fi
+          done
+          mv "$apk" "$RUNNER_TEMP/clak-android-${{ github.run_number }}-debug.apk"
+          mv android/sample/build/outputs/apk/debug/sample-debug.apk \
+            "$RUNNER_TEMP/clak-android-${{ github.run_number }}-test-app.apk"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clak-android-debug
+          path: ${{ runner.temp }}/clak-android-*.apk
+          if-no-files-found: error
+          retention-days: 30

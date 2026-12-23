@@ -7,3 +7,7 @@
 *.ico  binary
 *.icns binary
 *.wav  binary
+*.jar  binary
+
+# Windows runs it, and cmd wants its own line ends.
+*.bat  text eol=crlf

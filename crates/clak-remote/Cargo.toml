@@ -1,0 +1,31 @@
+[package]
+name = "clak-remote"
+description = "The way in from outside: an MCP server over HTTP, its sign-in, and its tunnels (docs/android.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The tunnel of the same name. The others need nothing.
+ngrok = ["dep:ngrok"]
+
+[dependencies]
+clak-hub.workspace = true
+clak-agent.workspace = true
+clak-wire.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+base64.workspace = true
+hex.workspace = true
+getrandom.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["rt"] }
+url.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query", "form"] }
+ngrok = { version = "0.19", default-features = false, features = ["ring"], optional = true }
+futures-util.workspace = true
+
+[dev-dependencies]
+clak-kit.workspace = true
+reqwest = { workspace = true, features = ["json"] }

@@ -330,6 +330,26 @@ pub struct AgentIdentity {
 }
 
 impl AgentIdentity {
+    /// An agent that isn't a process here: it came from outside, `from` somewhere that has been
+    /// verified. `session` tells its sessions apart, and must be positive.
+    pub fn remote(name: &str, from: &str, session: i64) -> AgentIdentity {
+        AgentIdentity {
+            pid: 0,
+            started: session,
+            started_at: None,
+            exe: None,
+            name: name.to_owned(),
+            chain: vec![from.to_owned()],
+            signed: "unknown".into(),
+            signer: None,
+        }
+    }
+
+    /// No process an agent can have has pid 0.
+    pub fn is_remote(&self) -> bool {
+        self.pid == 0
+    }
+
     pub fn key(&self) -> String {
         format!("{}:{}", self.pid, self.started)
     }

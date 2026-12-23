@@ -13,6 +13,7 @@ pub mod cli;
 pub mod hub;
 pub mod invocation;
 pub mod launcher;
+pub mod mcp;
 pub mod output;
 pub mod render;
 pub mod shell;

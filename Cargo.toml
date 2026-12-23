@@ -14,6 +14,8 @@ members = [
     "crates/clak-agent",
     "crates/clak-daemon",
     "crates/clak-kit",
+    "crates/clak-remote",
+    "crates/clak-android",
     "crates/clak-app",
 ]
 default-members = [
@@ -51,6 +53,7 @@ clak-discovery = { path = "crates/clak-discovery" }
 clak-backup = { path = "crates/clak-backup" }
 clak-agent = { path = "crates/clak-agent" }
 clak-kit = { path = "crates/clak-kit" }
+clak-remote = { path = "crates/clak-remote" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- crates/clak-app/icons/icon.svg, inside the part of an adaptive icon that is never cut. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <group android:translateX="20" android:translateY="20">
+        <path android:pathData="M16,2.5 L16,7" android:strokeColor="#2F5BEA" android:strokeWidth="2.6" android:strokeLineCap="round" />
+        <path android:fillColor="#2F5BEA" android:pathData="M13.8,2.6 a2.2,2.2 0 1,0 4.4,0 a2.2,2.2 0 1,0 -4.4,0" />
+        <path android:fillColor="#2F5BEA" android:pathData="M9,6 h14 a7,7 0 0,1 7,7 v11 a7,7 0 0,1 -7,7 h-14 a7,7 0 0,1 -7,-7 v-11 a7,7 0 0,1 7,-7 z" />
+        <path android:pathData="M8.5,13 L13.5,18 L8.5,23" android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path android:pathData="M16.5,23.5 L23.5,23.5" android:strokeColor="#FFFFFF" android:strokeWidth="3.2" android:strokeLineCap="round" />
+    </group>
+</vector>
