@@ -23,7 +23,6 @@
     <string name="waiting_answer">Waiting for your answer</string>
     <string name="silent">Notifications are off</string>
     <string name="silent_detail">Clak can only ask you while it is open.</string>
-    <string name="open_settings">Open settings</string>
     <string name="agents">Agents</string>
     <string name="no_agents">No agents connected. Remote access isn\'t there yet: for now you can try a command as an agent, from its page.</string>
     <string name="connected_when">Connected %1$s</string>

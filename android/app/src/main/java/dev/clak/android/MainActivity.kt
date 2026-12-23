@@ -23,6 +23,7 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import org.json.JSONObject
+import java.text.NumberFormat
 import kotlin.math.max
 
 /** Where the user is: one of the four tabs, or a page opened from one. */
@@ -237,7 +238,7 @@ class MainActivity : Activity() {
                 if (waiting > 0) {
                     addView(
                         TextView(context).apply {
-                            text = waiting.toString()
+                            text = NumberFormat.getInstance().format(waiting)
                             gravity = Gravity.CENTER
                             setTextColor(getColor(R.color.accent_text))
                             setBackgroundResource(R.drawable.count)
