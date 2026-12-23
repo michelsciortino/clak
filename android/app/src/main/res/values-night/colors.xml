@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written by scripts/android-colors.mjs from ui/clak.css: change the colors there. -->
+<resources>
+    <color name="accent">#FF7FA0FF</color>
+    <color name="accent_text">#FF0A1230</color>
+    <color name="text">#FFF1F2F5</color>
+    <color name="quiet">#FFB3B8C3</color>
+    <color name="solid">#FF1D1E21</color>
+    <color name="card">#0EFFFFFF</color>
+    <color name="stroke">#17FFFFFF</color>
+    <color name="subtle">#21A0A6B4</color>
+    <color name="danger">#FFFF99A4</color>
+    <color name="ok">#FF73DBA8</color>
+</resources>

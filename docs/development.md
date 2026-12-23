@@ -20,7 +20,9 @@ crates/
   clak-backup      backups locked with the user's password, and their restore after a check
   clak-kit         the program side, for writing programs in Rust
   clak-daemon      the hub on its own, without an interface
+  clak-android     the hub as a library for the Android app, a prototype (docs/android.md)
   clak-app         the Tauri app: tray, notifications, consent, panel
+android/           the Android app, a prototype, in Kotlin
 ui/                the app's pages (plain HTML, CSS and JS, no bundler)
 docs/              the extension guide, the protocol, Linux, this page; the README's screenshots
 examples/          the same minimal extension in Python, JavaScript and C#

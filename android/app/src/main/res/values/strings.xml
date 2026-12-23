@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Clak</string>
+    <string name="hub_stopped">Hub stopped</string>
+    <string name="hub_running">Hub running</string>
+    <string name="hub_failed">The hub didn\'t start</string>
+    <string name="on_this_phone">On this phone, port %1$d</string>
+    <string name="start">Start the hub</string>
+    <string name="stop">Stop the hub</string>
+    <string name="prototype">A prototype: apps and agents can\'t connect yet. Version %1$s.</string>
+</resources>
