@@ -1,4 +1,4 @@
-//! What Kotlin calls: `dev.clak.android.Hub`. An error becomes an exception there.
+//! What Kotlin calls: `dev.clak.android.NativeHub`. An error becomes an exception there.
 
 use crate::{Running, Screen, origin};
 use jni::JNIEnv;
@@ -31,7 +31,7 @@ fn text(env: &mut JNIEnv, string: &JString) -> Option<String> {
 
 /// Starts the hub, if it isn't already running, and returns its port.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_clak_android_Hub_start(
+pub extern "system" fn Java_dev_clak_android_NativeHub_start(
     mut env: JNIEnv,
     _this: JObject,
     home: JString,
@@ -54,7 +54,7 @@ pub extern "system" fn Java_dev_clak_android_Hub_start(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_clak_android_Hub_stop(_env: JNIEnv, _this: JObject) {
+pub extern "system" fn Java_dev_clak_android_NativeHub_stop(_env: JNIEnv, _this: JObject) {
     let stopped = running().take();
     if let Some((hub, screen)) = stopped {
         screen.close();
@@ -64,7 +64,7 @@ pub extern "system" fn Java_dev_clak_android_Hub_stop(_env: JNIEnv, _this: JObje
 
 /// An app's connection: `socket` is the hub's end, and becomes the hub's to close.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_clak_android_Hub_connect(
+pub extern "system" fn Java_dev_clak_android_NativeHub_connect(
     mut env: JNIEnv,
     _this: JObject,
     socket: jint,
@@ -91,7 +91,10 @@ pub extern "system" fn Java_dev_clak_android_Hub_connect(
 
 /// Waits for the hub's next news, as JSON (see [`Screen::next`]); null once it has stopped.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_clak_android_Hub_next(env: JNIEnv, _this: JObject) -> jstring {
+pub extern "system" fn Java_dev_clak_android_NativeHub_next(
+    env: JNIEnv,
+    _this: JObject,
+) -> jstring {
     // Not under the lock: it can wait for hours.
     let screen = running().as_ref().map(|(_, screen)| screen.clone());
     screen
@@ -101,7 +104,7 @@ pub extern "system" fn Java_dev_clak_android_Hub_next(env: JNIEnv, _this: JObjec
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_clak_android_Hub_answer(
+pub extern "system" fn Java_dev_clak_android_NativeHub_answer(
     mut env: JNIEnv,
     _this: JObject,
     id: JString,
@@ -155,7 +158,7 @@ fn callback(env: &mut JNIEnv, done: JObject) -> Option<impl FnOnce(Value) + Send
 
 /// A request of Clak's own screen, as an agent.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_clak_android_Hub_request(
+pub extern "system" fn Java_dev_clak_android_NativeHub_request(
     mut env: JNIEnv,
     _this: JObject,
     request: JString,
@@ -172,7 +175,7 @@ pub extern "system" fn Java_dev_clak_android_Hub_request(
 
 /// A command the user runs on the panel.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_clak_android_Hub_run(
+pub extern "system" fn Java_dev_clak_android_NativeHub_run(
     mut env: JNIEnv,
     _this: JObject,
     resource: JString,
@@ -195,7 +198,7 @@ pub extern "system" fn Java_dev_clak_android_Hub_run(
 
 /// What the user does on the panel.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_clak_android_Hub_panel(
+pub extern "system" fn Java_dev_clak_android_NativeHub_panel(
     mut env: JNIEnv,
     _this: JObject,
     message: JString,
@@ -210,7 +213,7 @@ pub extern "system" fn Java_dev_clak_android_Hub_panel(
 
 /// What the user does about remote access.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_clak_android_Hub_remote(
+pub extern "system" fn Java_dev_clak_android_NativeHub_remote(
     mut env: JNIEnv,
     _this: JObject,
     message: JString,
@@ -225,7 +228,10 @@ pub extern "system" fn Java_dev_clak_android_Hub_remote(
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_clak_android_Hub_version(env: JNIEnv, _this: JObject) -> jstring {
+pub extern "system" fn Java_dev_clak_android_NativeHub_version(
+    env: JNIEnv,
+    _this: JObject,
+) -> jstring {
     // On failure an exception is pending, and null is what Kotlin never sees.
     env.new_string(crate::version())
         .map_or(std::ptr::null_mut(), |text| text.into_raw())

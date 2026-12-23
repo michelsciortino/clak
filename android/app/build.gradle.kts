@@ -32,6 +32,18 @@ android {
         }
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            // Robolectric downloads its Android by itself: -ProbolectricRepo=… if not from Maven Central.
+            all { test ->
+                providers.gradleProperty("robolectricRepo").orNull?.let {
+                    test.systemProperty("robolectric.dependency.repo.url", it)
+                }
+            }
+        }
+    }
+
     lint {
         warningsAsErrors = true
         // New versions of the tools come out between a build and the next.
@@ -105,4 +117,6 @@ androidComponents {
 
 dependencies {
     implementation(project(":kit"))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
 }

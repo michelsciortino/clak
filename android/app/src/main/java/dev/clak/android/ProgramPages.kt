@@ -36,7 +36,7 @@ class ProgramPages(private val activity: MainActivity, private val ui: Ui) {
 
     private fun find(id: String) = HubState.list("resources").find { it.getString("id") == id }
 
-    private fun tell(message: JSONObject) = Hub.panel(message.toString())
+    private fun tell(message: JSONObject) = Clak.hub.panel(message.toString())
 
     fun refresh(place: Place?) {
         val id = when (place) {
@@ -154,12 +154,12 @@ class ProgramPages(private val activity: MainActivity, private val ui: Ui) {
         ui.card(into) {
             for (name in schema.keys()) field(this, name, schema.optJSONObject(name), draft)
             ui.button(this, string(R.string.run), Kind.MAIN) {
-                run(place, draft) { done -> Hub.run(place.program, place.name, arguments(schema, draft).toString(), done) }
+                run(place, draft) { done -> Clak.hub.run(place.program, place.name, arguments(schema, draft).toString(), done) }
             }.isEnabled = !draft.running
             ui.button(this, string(R.string.run_as_agent)) {
                 val request = JSONObject().put("op", "call").put("resource", program.getString("name"))
                     .put("tool", place.name).put("arguments", arguments(schema, draft))
-                run(place, draft) { done -> Hub.request(request.toString(), done) }
+                run(place, draft) { done -> Clak.hub.request(request.toString(), done) }
             }.isEnabled = !draft.running
         }
         if (draft.running) ui.quiet(into, string(R.string.running))

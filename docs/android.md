@@ -2,8 +2,8 @@
 
 **Status: draft for discussion.** Written against `main` at `e80d47a` (0.4). Of what follows,
 a prototype has the hub in a foreground service, the bound service for the apps, the
-questions, a test app, and remote access, which is off until the user turns it on. Remote
-access was written to be tried, on a branch of a fork: whether it belongs in Clak, and the
+questions, a test app, and remote access, which is off until the user turns it on. Claude has
+used the test app through it. Remote access was written to be tried, on a branch of a fork: whether it belongs in Clak, and the
 security section, are still to be agreed.
 
 ## Goal
@@ -202,13 +202,14 @@ On a phone, with the first prototype: the hub starts, the test app connects afte
 yes, and its three commands run, the one that returns a picture included.
 
 Remote access works in the tests, over real HTTP on loopback: discovery, sign-in, a command that
-returns a picture, refresh, revocation. Through a real tunnel, and with a real agent, it is to be tried.
+returns a picture, refresh, revocation. On a phone, through ngrok, Claude signed in and used the
+test app from a conversation: it read the note, added a line, and got the picture back.
 
 To be tried: the hub and a connected app after some time with the screen off; what the
 makers' battery savers do; Android stopping the process and starting it again; the tunnel when
 the phone goes from Wi-Fi to mobile data, or sleeps.
 
-Next: an agent through the tunnel (step 5), and the agreement on the security section.
+Next: the agreement on the security section, and a try of the photo engine on a phone.
 
 ## Building the prototype
 
@@ -219,6 +220,9 @@ two targets:
 rustup target add aarch64-linux-android x86_64-linux-android
 cd android && ./gradlew assembleDebug
 ```
+
+`./gradlew :app:testDebugUnitTest` goes through the pages on a simulated phone, without the native
+library, and leaves pictures of them in `android/app/build/pages`.
 
 `.github/workflows/android.yml` does the same and keeps the APK as an artifact of the run.
 It is signed with that run's own debug key: before installing a newer one, uninstall the
@@ -233,8 +237,8 @@ Each one is a pull request of its own.
 3. **Android prototype** (done): the hub in an app, the bound service,
    the questions, the panel, and a test app. Its commands are called from Clak's own screen,
    directly or as an agent would, with its questions, without internet.
-4. **Remote access** (done, to be tried): the remote identity, Streamable HTTP, OAuth, the tunnel.
-5. **End to end:** an agent runs the test app's command through a tunnel.
+4. **Remote access** (done): the remote identity, Streamable HTTP, OAuth, the tunnel.
+5. **End to end** (done): an agent runs the test app's command through a tunnel.
 6. **The photo editor**, as a separate project.
 
 Steps 1 to 3 don't expose anything to the network. Step 4 should reach `main` only once we

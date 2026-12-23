@@ -135,7 +135,7 @@ class Pages(private val activity: MainActivity) {
     }
 
     private fun tell(type: String, field: String, value: String) =
-        Hub.panel(JSONObject().put("type", type).put(field, value).toString())
+        Clak.hub.panel(JSONObject().put("type", type).put(field, value).toString())
 
     // --- Log --------------------------------------------------------------------------------
 
@@ -181,7 +181,7 @@ class Pages(private val activity: MainActivity) {
         }
         ui.card(into) {
             ui.text(this, string(R.string.about), bold = true)
-            ui.quiet(this, string(R.string.version, Hub.version()))
+            ui.quiet(this, string(R.string.version, Clak.hub.version()))
         }
     }
 

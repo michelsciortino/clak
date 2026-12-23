@@ -25,7 +25,7 @@ class ConnectService : Service() {
             val certificate = certificate(caller)
             check(HubState.port != null) { "Clak's hub isn't running" }
             val (hub, theirs) = ParcelFileDescriptor.createSocketPair()
-            Hub.connect(hub.detachFd(), caller, certificate)
+            Clak.hub.connect(hub.detachFd(), caller, certificate)
             keepAwake(app, caller)
             return theirs
         }

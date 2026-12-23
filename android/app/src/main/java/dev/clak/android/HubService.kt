@@ -47,7 +47,7 @@ class HubService : Service() {
         notices.clearStopped()
         val home = File(filesDir, "hub").path
         hubThread.execute {
-            val started = runCatching { Hub.start(home) }
+            val started = runCatching { Clak.hub.start(home) }
             main.post {
                 started.onSuccess {
                     // Two taps are one hub, and one thread that listens to it.
@@ -91,14 +91,14 @@ class HubService : Service() {
         val failed = HubState.error
         HubState.stopped(failed)
         ConnectService.letGo(this)
-        hubThread.execute { Hub.stop() }
+        hubThread.execute { Clak.hub.stop() }
         super.onDestroy()
     }
 
     /** What the hub says, until it stops. */
     private fun listen() {
         while (true) {
-            val news = JSONObject(Hub.next() ?: return)
+            val news = JSONObject(Clak.hub.next() ?: return)
             val question = news.optJSONObject("ask")
             val message = news.optJSONObject("panel")
             main.post {
@@ -137,7 +137,7 @@ class HubService : Service() {
 
         /** The user's answer: false if it came too late. On the main thread. */
         fun answer(context: Context, id: String, answer: String, always: Boolean = false): Boolean {
-            val taken = Hub.answer(id, answer, always)
+            val taken = Clak.hub.answer(id, answer, always)
             context.getSystemService(NotificationManager::class.java).cancel(id, Notices.QUESTION)
             HubState.closed(id)
             return taken

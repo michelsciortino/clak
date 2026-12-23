@@ -187,7 +187,7 @@ class RemotePage(private val activity: MainActivity, private val ui: Ui) {
 
     private fun say(what: String, with: JSONObject.() -> Unit = {}) {
         // The hub can have stopped in the meantime: the page is about to say so.
-        runCatching { Hub.remote(JSONObject().put("do", what).apply(with).toString()) }
+        runCatching { Clak.hub.remote(JSONObject().put("do", what).apply(with).toString()) }
     }
 
     private fun open(page: String) {

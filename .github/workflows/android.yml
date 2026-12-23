@@ -65,11 +65,11 @@ jobs:
       - name: The hub the library is tested against
         run: cargo build --locked -p clak-daemon
 
-      - name: APKs, lint and the library's tests
+      - name: APKs, lint, the pages' and the library's tests
         working-directory: android
         env:
           CLAK_DAEMON: ${{ github.workspace }}/target/debug/clak-daemon
-        run: ./gradlew --no-daemon -PclakBuild=${{ github.run_number }} assembleDebug lintDebug :kit:testDebugUnitTest
+        run: ./gradlew --no-daemon -PclakBuild=${{ github.run_number }} assembleDebug lintDebug testDebugUnitTest
 
       # Phones with 16 KB memory pages refuse libraries aligned to 4 KB.
       - name: Native libraries
