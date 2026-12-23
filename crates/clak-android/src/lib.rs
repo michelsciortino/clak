@@ -1,14 +1,16 @@
 //! The hub inside an Android app. A prototype: other apps reach it through the bound service,
-//! which says who they are, and the only agent is Clak's own screen, to try their commands.
+//! which says who they are, and the panel is the app's own screen, which gets what the desktop's
+//! gets. The only agent is that screen too, to try a command as an agent would.
 //! What comes next is in `docs/android.md`.
 
 #[cfg(target_os = "android")]
 mod jni;
-mod questions;
+mod screen;
 
-pub use questions::Questions;
+pub use screen::Screen;
 
-use clak_hub::{AgentIdentity, Hub, HubOptions, Platform, Progress, requests};
+use clak_hub::control_channel::panel_message;
+use clak_hub::{AgentIdentity, Hub, HubOptions, Outbox, Platform, Progress, requests};
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::path::Path;
@@ -74,11 +76,14 @@ pub fn origin(package: &str, certificate: &str) -> Value {
 pub struct Running {
     runtime: Runtime,
     hub: Hub,
+    /// Where the hub's replies to the panel go: the screen.
+    panel: Outbox,
 }
 
 impl Running {
-    /// Starts the hub on `home`, a folder of the app's own; `questions` is where it asks.
-    pub fn start(home: &Path, questions: Questions) -> Result<Running, String> {
+    /// Starts the hub on `home`, a folder of the app's own; `screen` is where it asks, and what
+    /// shows it.
+    pub fn start(home: &Path, screen: Screen) -> Result<Running, String> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -86,12 +91,23 @@ impl Running {
             .map_err(|e| e.to_string())?;
         let mut options = HubOptions::new(Arc::new(Android));
         options.settings = false;
-        options.consent = Some(Arc::new(questions));
+        options.consent = Some(Arc::new(screen.clone()));
         let hub = runtime
             .block_on(Hub::try_start(home, options, None))
             .map_err(|e| e.to_string())?
             .ok_or("the hub is already running")?;
-        Ok(Running { runtime, hub })
+        let (panel, mut messages) = Outbox::channel();
+        hub.broker().run(|c| c.watch("screen", panel.clone()));
+        runtime.spawn(async move {
+            while let Some(message) = messages.recv().await {
+                screen.panel(message);
+            }
+        });
+        Ok(Running {
+            runtime,
+            hub,
+            panel,
+        })
     }
 
     /// The loopback port the hub listens on.
@@ -120,6 +136,40 @@ impl Running {
         let _inside = self.runtime.enter();
         self.connect(tokio::net::UnixStream::from_std(socket)?, origin);
         Ok(())
+    }
+
+    /// What the user does on the panel, in the desktop's words (`revoke`, `command_state`…). A
+    /// reply, when there is one, comes on the screen.
+    pub fn panel(&self, message: &Map<String, Value>) {
+        panel_message(self.hub.broker(), message, &self.panel, true);
+    }
+
+    /// A command the user runs on the panel: no question, the user is the one who answers
+    /// them. `done` gets the answer as in [`Running::request`].
+    pub fn run(
+        &self,
+        resource_id: &str,
+        tool: &str,
+        arguments: Map<String, Value>,
+        done: impl FnOnce(Value) + Send + 'static,
+    ) {
+        let broker = self.hub.broker().clone();
+        let begun = broker.run(|c| c.begin_user_call(resource_id, tool, arguments));
+        self.runtime.spawn(async move {
+            let Some((_, answer)) = begun else {
+                return done(Value::Object(requests::error(
+                    "gone",
+                    "The app has disconnected.",
+                )));
+            };
+            done(match answer.await {
+                Ok(mut result) => {
+                    result["ok"] = Value::Bool(true);
+                    result
+                }
+                Err(_) => Value::Object(requests::error("gone", "The app has disconnected.")),
+            });
+        });
     }
 
     /// What Clak's screen asks as an agent (`list`, `tools`, `call`): the answer, once it has

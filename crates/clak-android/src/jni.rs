@@ -1,20 +1,20 @@
 //! What Kotlin calls: `dev.clak.android.Hub`. An error becomes an exception there.
 
-use crate::{Questions, Running, origin};
+use crate::{Running, Screen, origin};
 use jni::JNIEnv;
 use jni::objects::{JObject, JString, JValue};
 use jni::sys::{jboolean, jint, jstring};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// The app's one hub, with the questions it asks.
-static RUNNING: Mutex<Option<(Running, Questions)>> = Mutex::new(None);
+/// The app's one hub, with the screen it shows on.
+static RUNNING: Mutex<Option<(Running, Screen)>> = Mutex::new(None);
 
 const STOPPED: &str = "the hub isn't running";
 
-fn running() -> MutexGuard<'static, Option<(Running, Questions)>> {
+fn running() -> MutexGuard<'static, Option<(Running, Screen)>> {
     RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -43,9 +43,9 @@ pub extern "system" fn Java_dev_clak_android_Hub_start(
     if let Some((hub, _)) = running.as_ref() {
         return hub.port().into();
     }
-    let questions = Questions::default();
-    match Running::start(Path::new(&home), questions.clone()) {
-        Ok(hub) => running.insert((hub, questions)).0.port().into(),
+    let screen = Screen::default();
+    match Running::start(Path::new(&home), screen.clone()) {
+        Ok(hub) => running.insert((hub, screen)).0.port().into(),
         Err(e) => {
             throw(&mut env, &e);
             0
@@ -56,8 +56,8 @@ pub extern "system" fn Java_dev_clak_android_Hub_start(
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_clak_android_Hub_stop(_env: JNIEnv, _this: JObject) {
     let stopped = running().take();
-    if let Some((hub, questions)) = stopped {
-        questions.close();
+    if let Some((hub, screen)) = stopped {
+        screen.close();
         hub.stop();
     }
 }
@@ -89,13 +89,13 @@ pub extern "system" fn Java_dev_clak_android_Hub_connect(
     }
 }
 
-/// Waits for the hub's next question or withdrawal, as JSON; null once it has stopped.
+/// Waits for the hub's next news, as JSON (see [`Screen::next`]); null once it has stopped.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_clak_android_Hub_next(env: JNIEnv, _this: JObject) -> jstring {
     // Not under the lock: it can wait for hours.
-    let questions = running().as_ref().map(|(_, questions)| questions.clone());
-    questions
-        .and_then(|questions| questions.next())
+    let screen = running().as_ref().map(|(_, screen)| screen.clone());
+    screen
+        .and_then(|screen| screen.next())
         .and_then(|news| env.new_string(news.to_string()).ok())
         .map_or(std::ptr::null_mut(), |text| text.into_raw())
 }
@@ -113,12 +113,47 @@ pub extern "system" fn Java_dev_clak_android_Hub_answer(
     };
     let answered = running()
         .as_ref()
-        .is_some_and(|(_, questions)| questions.answer(&id, &answer, always != 0));
+        .is_some_and(|(_, screen)| screen.answer(&id, &answer, always != 0));
     answered.into()
 }
 
-/// A request of Clak's own screen; `done.accept(String)` gets the answer, on a thread of the
-/// hub.
+/// An object from Kotlin, in JSON; without it, an exception is on its way.
+fn object(env: &mut JNIEnv, string: &JString) -> Option<Map<String, Value>> {
+    match serde_json::from_str(&text(env, string)?) {
+        Ok(Value::Object(object)) => Some(object),
+        _ => {
+            throw(env, "not a JSON object");
+            None
+        }
+    }
+}
+
+/// `done.accept(String)`, to be called with an answer on a thread of the hub.
+fn callback(env: &mut JNIEnv, done: JObject) -> Option<impl FnOnce(Value) + Send + 'static> {
+    let (vm, done) = match (env.get_java_vm(), env.new_global_ref(done)) {
+        (Ok(vm), Ok(done)) => (vm, done),
+        (Err(e), _) | (_, Err(e)) => {
+            throw(env, &e.to_string());
+            return None;
+        }
+    };
+    Some(move |answer: Value| {
+        let Ok(mut env) = vm.attach_current_thread() else {
+            return;
+        };
+        let Ok(text) = env.new_string(answer.to_string()) else {
+            return;
+        };
+        let arguments = [JValue::Object(&text)];
+        let called = env.call_method(&done, "accept", "(Ljava/lang/Object;)V", &arguments);
+        // An exception in Kotlin's callback must not reach the hub's thread.
+        if called.is_err() {
+            let _ = env.exception_clear();
+        }
+    })
+}
+
+/// A request of Clak's own screen, as an agent.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_clak_android_Hub_request(
     mut env: JNIEnv,
@@ -126,35 +161,50 @@ pub extern "system" fn Java_dev_clak_android_Hub_request(
     request: JString,
     done: JObject,
 ) {
-    let Some(request) = text(&mut env, &request) else {
+    let (Some(request), Some(done)) = (object(&mut env, &request), callback(&mut env, done)) else {
         return;
     };
-    let Ok(Value::Object(request)) = serde_json::from_str(&request) else {
-        return throw(&mut env, "the request isn't a JSON object");
+    match running().as_ref() {
+        Some((hub, _)) => hub.request(request, done),
+        None => throw(&mut env, STOPPED),
+    }
+}
+
+/// A command the user runs on the panel.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_clak_android_Hub_run(
+    mut env: JNIEnv,
+    _this: JObject,
+    resource: JString,
+    tool: JString,
+    arguments: JString,
+    done: JObject,
+) {
+    let (Some(resource), Some(tool)) = (text(&mut env, &resource), text(&mut env, &tool)) else {
+        return;
     };
-    let (vm, done) = match (env.get_java_vm(), env.new_global_ref(done)) {
-        (Ok(vm), Ok(done)) => (vm, done),
-        (Err(e), _) | (_, Err(e)) => return throw(&mut env, &e.to_string()),
+    let (Some(arguments), Some(done)) = (object(&mut env, &arguments), callback(&mut env, done))
+    else {
+        return;
     };
     match running().as_ref() {
-        Some((hub, _)) => hub.request(request, move |answer| {
-            let Ok(mut env) = vm.attach_current_thread() else {
-                return;
-            };
-            if let Ok(text) = env.new_string(answer.to_string()) {
-                let called = env.call_method(
-                    &done,
-                    "accept",
-                    "(Ljava/lang/Object;)V",
-                    &[JValue::Object(&text)],
-                );
-                // An exception in Kotlin's callback must not reach the hub's thread.
-                if called.is_err() {
-                    let _ = env.exception_clear();
-                }
-            }
-        }),
+        Some((hub, _)) => hub.run(&resource, &tool, arguments, done),
         None => throw(&mut env, STOPPED),
+    }
+}
+
+/// What the user does on the panel.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_clak_android_Hub_panel(
+    mut env: JNIEnv,
+    _this: JObject,
+    message: JString,
+) {
+    let Some(message) = object(&mut env, &message) else {
+        return;
+    };
+    if let Some((hub, _)) = running().as_ref() {
+        hub.panel(&message);
     }
 }
 

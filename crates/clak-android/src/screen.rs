@@ -1,5 +1,5 @@
-//! The hub's questions, for a screen that isn't Rust: they wait here until Kotlin takes them,
-//! shows them and answers.
+//! What the hub has to show, for a screen that isn't Rust: its questions, its state and its log
+//! wait here until Kotlin takes them. Kotlin answers the questions here too.
 
 use clak_hub::consent::BoxFuture;
 use clak_hub::{Choices, ConsentPrompt, ConsentRequest, Reply, Scope};
@@ -25,9 +25,9 @@ struct Shared {
 
 /// Cheap to clone: the hub holds one, the screen another.
 #[derive(Clone, Default)]
-pub struct Questions(Arc<Shared>);
+pub struct Screen(Arc<Shared>);
 
-impl Questions {
+impl Screen {
     fn state(&self) -> MutexGuard<'_, State> {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -37,8 +37,22 @@ impl Questions {
         self.0.changed.notify_all();
     }
 
-    /// Waits for what comes next: `{"ask": question}`, or `{"withdrawn": id}` when an answer
-    /// is no longer needed. None once the hub has stopped.
+    /// What the panel shows, as the hub sends it to who watches: the state, lines of the log,
+    /// replies. A state that nobody read yet gives way to the new one.
+    pub(crate) fn panel(&self, message: Value) {
+        let mut state = self.state();
+        if state.closed {
+            return;
+        }
+        let is_state = |message: &Value| message["type"] == "state";
+        if is_state(&message) {
+            state.news.retain(|news| !is_state(&news["panel"]));
+        }
+        self.tell(&mut state, json!({ "panel": message }));
+    }
+
+    /// Waits for what comes next: `{"ask": question}`, `{"withdrawn": id}` when an answer is no
+    /// longer needed, or `{"panel": message}`. None once the hub has stopped.
     pub fn next(&self) -> Option<Value> {
         let mut state = self.state();
         loop {
@@ -73,7 +87,7 @@ impl Questions {
             .is_ok()
     }
 
-    /// Nothing more to ask: whoever waits in [`Questions::next`] is let go.
+    /// Nothing more to ask: whoever waits in [`Screen::next`] is let go.
     pub fn close(&self) {
         let mut state = self.state();
         state.closed = true;
@@ -82,7 +96,7 @@ impl Questions {
     }
 }
 
-impl ConsentPrompt for Questions {
+impl ConsentPrompt for Screen {
     fn ask(
         &self,
         request: ConsentRequest,
@@ -100,14 +114,14 @@ impl ConsentPrompt for Questions {
                 .insert(id.clone(), (request.choices.clone(), sender));
             self.tell(&mut state, json!({ "ask": request.to_json() }));
         }
-        let questions = self.clone();
+        let screen = self.clone();
         Box::pin(async move {
             tokio::select! {
                 reply = receiver => reply.map_err(|_| "Clak is stopping".into()),
                 _ = cancel.cancelled() => {
-                    let mut state = questions.state();
+                    let mut state = screen.state();
                     state.open.remove(&id);
-                    questions.tell(&mut state, json!({ "withdrawn": id }));
+                    screen.tell(&mut state, json!({ "withdrawn": id }));
                     Ok(Reply::Deny)
                 }
             }

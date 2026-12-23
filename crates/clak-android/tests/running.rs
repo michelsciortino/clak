@@ -1,7 +1,7 @@
 //! What the Android app does, on the computer that runs the tests: an app connects, Clak's
 //! screen runs its command, and the user is asked at each step.
 
-use clak_android::{Questions, Running, origin};
+use clak_android::{Running, Screen, origin};
 use clak_wire::location;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Map, Value, json};
@@ -16,14 +16,14 @@ fn folder(name: &str) -> PathBuf {
 #[test]
 fn starts_once_and_leaves_nothing_behind() {
     let home = folder("start");
-    let hub = Running::start(&home, Questions::default()).unwrap();
+    let hub = Running::start(&home, Screen::default()).unwrap();
     assert_ne!(hub.port(), 0);
     assert!(location::lockfile(&home).exists());
-    assert!(Running::start(&home, Questions::default()).is_err());
+    assert!(Running::start(&home, Screen::default()).is_err());
 
     hub.stop();
     assert!(!location::lockfile(&home).exists());
-    Running::start(&home, Questions::default()).unwrap().stop();
+    Running::start(&home, Screen::default()).unwrap().stop();
     std::fs::remove_dir_all(&home).unwrap();
 }
 
@@ -70,20 +70,30 @@ fn ask(hub: &Running, request: Value) -> mpsc::Receiver<Value> {
     receiver
 }
 
+/// The next news that has `kind` in it, past the others.
+fn next(screen: &Screen, kind: &str) -> Value {
+    loop {
+        let news = screen.next().unwrap();
+        if !news[kind].is_null() {
+            return news;
+        }
+    }
+}
+
 /// The next question, checked and answered.
-fn answer(questions: &Questions, kind: &str, answer: &str) -> Value {
-    let news = questions.next().unwrap();
+fn answer(screen: &Screen, kind: &str, answer: &str) -> Value {
+    let news = next(screen, "ask");
     let question = news["ask"].clone();
     assert_eq!(question["kind"], kind, "{news}");
-    assert!(questions.answer(question["id"].as_str().unwrap(), answer, false));
+    assert!(screen.answer(question["id"].as_str().unwrap(), answer, false));
     question
 }
 
 #[test]
 fn an_app_offers_a_command_and_the_user_decides() {
     let home = folder("call");
-    let questions = Questions::default();
-    let hub = Running::start(&home, questions.clone()).unwrap();
+    let screen = Screen::default();
+    let hub = Running::start(&home, screen.clone()).unwrap();
     let apps = tokio::runtime::Runtime::new().unwrap();
     let connect = |certificate: &str| {
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
@@ -92,19 +102,19 @@ fn an_app_offers_a_command_and_the_user_decides() {
     };
 
     let first = connect("AA");
-    let question = answer(&questions, "app", "once");
+    let question = answer(&screen, "app", "once");
     assert_eq!(question["who"][0]["label"], "Package");
     assert_eq!(question["who"][0]["value"], "com.example.notes");
     assert_eq!(question["warning"], Value::Null);
 
     let listed = ask(&hub, json!({ "op": "list" }));
-    answer(&questions, "session", "once");
+    answer(&screen, "session", "once");
     let listed = listed.recv().unwrap();
     assert_eq!(listed["resources"][0]["name"], "notes", "{listed}");
 
     let call = json!({ "op": "call", "resource": "notes", "tool": "greet", "arguments": { "name": "Ada" } });
     let refused = ask(&hub, call.clone());
-    answer(&questions, "use", "deny");
+    answer(&screen, "use", "deny");
     assert_eq!(refused.recv().unwrap()["code"], "denied");
 
     // The same app comes back without a question; one with its name and another
@@ -112,26 +122,26 @@ fn an_app_offers_a_command_and_the_user_decides() {
     first.abort();
     drop(connect("AA"));
     drop(connect("BB"));
-    answer(&questions, "app", "deny");
+    answer(&screen, "app", "deny");
 
     hub.stop();
-    questions.close();
-    assert_eq!(questions.next(), None);
+    screen.close();
+    while screen.next().is_some() {}
     std::fs::remove_dir_all(&home).unwrap();
 }
 
 #[test]
 fn a_command_runs_once_the_user_allows_it() {
     let home = folder("run");
-    let questions = Questions::default();
-    let hub = Running::start(&home, questions.clone()).unwrap();
+    let screen = Screen::default();
+    let hub = Running::start(&home, screen.clone()).unwrap();
     let apps = tokio::runtime::Runtime::new().unwrap();
     let (ours, theirs) = tokio::io::duplex(64 * 1024);
     hub.connect(ours, origin("com.example.notes", "AA"));
     apps.spawn(app(theirs));
-    answer(&questions, "app", "once");
+    answer(&screen, "app", "once");
     let listed = ask(&hub, json!({ "op": "list" }));
-    answer(&questions, "session", "once");
+    answer(&screen, "session", "once");
     listed.recv().unwrap();
 
     let call = json!({ "op": "call", "resource": "notes", "tool": "greet", "arguments": { "name": "Ada" } });
@@ -142,15 +152,35 @@ fn a_command_runs_once_the_user_allows_it() {
         match ran.recv_timeout(std::time::Duration::from_millis(300)) {
             Ok(answer) => break answer,
             Err(mpsc::RecvTimeoutError::Timeout) => {
-                let question = questions.next().unwrap()["ask"].clone();
+                let question = next(&screen, "ask")["ask"].clone();
                 asked.push(question["kind"].as_str().unwrap().to_owned());
-                assert!(questions.answer(question["id"].as_str().unwrap(), "once", false));
+                assert!(screen.answer(question["id"].as_str().unwrap(), "once", false));
             }
             Err(e) => panic!("{e}"),
         }
     };
     assert_eq!(ran["content"], "hello Ada", "{ran}");
     assert!(!asked.is_empty());
+
+    // From the panel the user runs it without a question.
+    hub.panel(
+        json!({ "type": "describe", "resource_id": "?" })
+            .as_object()
+            .unwrap(),
+    );
+    let state = loop {
+        let news = next(&screen, "panel")["panel"].clone();
+        if news["type"] == "state" && !news["resources"].as_array().unwrap().is_empty() {
+            break news;
+        }
+    };
+    let (sender, receiver) = mpsc::channel();
+    let id = state["resources"][0]["id"].as_str().unwrap();
+    let arguments = json!({ "name": "Eva" }).as_object().unwrap().clone();
+    hub.run(id, "greet", arguments, move |answer| {
+        sender.send(answer).unwrap()
+    });
+    assert_eq!(receiver.recv().unwrap()["content"], "hello Eva");
 
     hub.stop();
     std::fs::remove_dir_all(&home).unwrap();
