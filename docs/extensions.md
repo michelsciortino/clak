@@ -4,6 +4,8 @@ A Clak extension lets AI agents use your program: read the open document, change
 render it, export it, always with the user's consent. This guide shows how to write one.
 The details of every message are in the [protocol specification](protocol.md).
 
+For an app on a phone, start from [Connecting an Android app](android-apps.md).
+
 ## How it works
 
 1. The user opens something in your program (a document, a scene, a project) and chooses

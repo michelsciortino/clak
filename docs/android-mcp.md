@@ -5,7 +5,8 @@ the internet, and without knowing who will use it. Clak is one client; nothing h
 Clak. MCP has no transport of this kind, and the names below are ours: a proposal, to change
 before anybody depends on them.
 
-`android/mcp` is a library that does the server's part; `android/sample` uses it.
+`android/mcp` is a library that does the server's part; `android/sample` uses it. How to use them, step
+by step: [Connecting an Android app](android-apps.md).
 
 ## The server
 

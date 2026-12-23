@@ -157,7 +157,7 @@ In `clak-hub`, `app_channel::serve` takes any stream and says where the origin c
 from the two ports, as before, or already attested. The desktop behaves as it did.
 
 The app side is a small Kotlin library, `android/kit`: bind, register, offer commands, answer
-calls.
+calls. How to use it: [Connecting an Android app](android-apps.md).
 
 **Awake.** Android freezes the apps that aren't in front, and a frozen app doesn't answer a
 command. While an app is connected, Clak binds to a service of the library in that app, and

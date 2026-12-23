@@ -1,7 +1,8 @@
 # MCP for Android apps
 
 Offers an app's commands to the MCP clients on the same phone that the user lets in. The app
-doesn't need to know which they are. How it works: [docs/android-mcp.md](../../docs/android-mcp.md).
+doesn't need to know which they are. The whole guide:
+[Connecting an Android app](../../docs/android-apps.md). How it works: [docs/android-mcp.md](../../docs/android-mcp.md).
 
 1. Extend `McpService` and declare the tools:
 

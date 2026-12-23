@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Notes for Clak</string>
+    <string name="connect">Connect to Clak</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="disconnected">Not connected</string>
+    <string name="waiting">Waiting for permission in Clak…</string>
+    <string name="connected">Connected</string>
+    <string name="denied">Not allowed in Clak</string>
+    <string name="unavailable">Clak isn\'t installed, or isn\'t running</string>
+</resources>

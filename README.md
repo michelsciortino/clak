@@ -272,6 +272,7 @@ To connect another program, write your own extension:
 
 - The [extension guide](docs/extensions.md) includes examples in
   [Python, JavaScript and C#](examples/) and in Rust with `clak-kit`.
+- [Connecting an Android app](docs/android-apps.md) is the guide for apps on a phone.
 - The [Clak extension protocol](docs/protocol.md) describes every message.
 
 The protocol version is `clak_wire::PROTOCOL`. Clak updates the version and specification
@@ -282,6 +283,7 @@ for changes that break compatibility with older extensions.
 | | |
 | --- | --- |
 | [Writing an extension](docs/extensions.md) | Connect a program to Clak, with examples in four languages |
+| [Connecting an Android app](docs/android-apps.md) | Offer MCP from an app on a phone, or connect it to Clak |
 | [The extension protocol](docs/protocol.md) | Every message between a program and the hub |
 | [Clak on Linux](docs/linux.md) | The hub without an interface, for servers and containers |
 | [Developing Clak](docs/development.md) | The crates, building, CI, packaging and releases |
