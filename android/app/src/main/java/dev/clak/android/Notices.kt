@@ -61,14 +61,14 @@ class Notices(private val context: Context) {
     fun clearStopped() = manager.cancel(STOPPED)
 
     /**
-     * Allowing is only on the question's own screen, where all of it can be read and the phone
+     * Allowing is only on the question's page, where all of it can be read and the phone
      * is unlocked; denying is also here.
      */
     fun ask(question: JSONObject) {
         val id = question.getString("id")
         val code = id.hashCode()
         val open = PendingIntent.getActivity(
-            context, code, QuestionActivity.of(context, id), PendingIntent.FLAG_IMMUTABLE,
+            context, code, MainActivity.question(context, id), PendingIntent.FLAG_IMMUTABLE,
         )
         val deny = PendingIntent.getService(
             context, code, HubService.denying(context, id), PendingIntent.FLAG_IMMUTABLE,

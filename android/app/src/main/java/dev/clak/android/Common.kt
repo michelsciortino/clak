@@ -1,8 +1,6 @@
 package dev.clak.android
 
-import android.os.Build
-import android.view.View
-import android.view.WindowInsets
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -11,15 +9,14 @@ fun JSONArray.objects(): List<JSONObject> = List(length(), ::getJSONObject)
 /** A string, or null where the JSON has null or nothing. */
 fun JSONObject.text(name: String): String? = if (isNull(name)) null else getString(name)
 
-/** Since Android 15 a page is drawn behind the system's bars. */
-fun keepClearOfTheBars(page: View) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
-    page.setOnApplyWindowInsetsListener { view, insets ->
-        val bars = insets.getInsets(
-            WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime(),
-        )
-        view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-        insets
+/** How long ago, in the desktop's words. [epoch] is in seconds. */
+fun Context.ago(epoch: Double): String {
+    val minutes = ((System.currentTimeMillis() / 1000.0 - epoch) / 60).toInt()
+    fun count(plural: Int, count: Int) = resources.getQuantityString(plural, count, count)
+    return when {
+        minutes < 1 -> getString(R.string.just_now)
+        minutes < 60 -> count(R.plurals.minutes_ago, minutes)
+        minutes < 24 * 60 -> count(R.plurals.hours_ago, minutes / 60)
+        else -> count(R.plurals.days_ago, minutes / (24 * 60))
     }
-    page.requestApplyInsets()
 }

@@ -1,70 +1,123 @@
 package dev.clak.android
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
-import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
+import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowInsets
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import org.json.JSONArray
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import org.json.JSONObject
-import org.json.JSONTokener
+import kotlin.math.max
 
-/** Starts and stops the hub, shows the connected apps and tries their commands. */
+/** Where the user is: one of the four tabs, or a page opened from one. */
+sealed interface Place {
+    enum class Tab(val title: Int, val icon: Int) : Place {
+        STATUS(R.string.status, R.drawable.ic_status),
+        PROGRAMS(R.string.programs, R.drawable.ic_programs),
+        LOG(R.string.log, R.drawable.ic_log),
+        SETTINGS(R.string.settings, R.drawable.ic_settings),
+    }
+
+    data class Program(val id: String) : Place
+
+    data class Command(val program: String, val name: String) : Place
+
+    data class Question(val id: String) : Place
+}
+
+/**
+ * Clak's one window, with the desktop's tabs: Status, Programs, Log and Settings. A question
+ * opens here too, over the page the user was on, and leaves them there once it is answered.
+ */
 class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
-    private lateinit var programs: LinearLayout
-    private var shown = ""
-    private val hubChanged = ::showHub
+    private lateinit var page: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var bar: LinearLayout
+    private lateinit var pages: Pages
+    private var drawn: Place? = null
+    private var redrawing = false
+    private val hubChanged = ::changed
+    private var goBack: OnBackInvokedCallback? = null
 
-    /** The connected apps, while this screen is in front and the user has let it see them. */
-    private val look = object : Runnable {
+    /** «3 min ago» gets old. */
+    private val tick = object : Runnable {
         override fun run() {
-            if (HubState.port != null) {
-                ask(JSONObject().put("op", "status")) { status ->
-                    if (status.optBoolean("authorized")) list()
-                }
-            }
-            main.postDelayed(this, 2000)
+            changed()
+            main.postDelayed(this, 30_000)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.main)
-        keepClearOfTheBars(findViewById(R.id.page))
-        programs = findViewById(R.id.programs)
-        findViewById<TextView>(R.id.note).text = getString(R.string.prototype, Hub.version())
-        findViewById<Button>(R.id.toggle).setOnClickListener {
-            if (HubState.port == null) start() else startService(HubService.stopping(this))
+        // Nothing may be drawn over a question.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
+        pages = Pages(this)
+        page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val side = pages.ui.size(R.dimen.space_4)
+            setPadding(side, side, side, side)
         }
-        findViewById<Button>(R.id.see).setOnClickListener { list() }
+        scroll = ScrollView(this).apply { addView(page) }
+        bar = LinearLayout(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(View(context).apply { setBackgroundResource(R.color.stroke) }, LinearLayout.LayoutParams(MATCH_PARENT, 1))
+            addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        setContentView(root)
+        keepClearOfTheBars(root)
         HubState.listen(hubChanged)
+        opened(intent)
+        draw()
     }
 
-    override fun onResume() {
-        super.onResume()
-        inFront = true
-        showHub()
-        look.run()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        opened(intent)
+        draw()
     }
 
-    override fun onPause() {
-        inFront = false
-        main.removeCallbacks(look)
-        super.onPause()
+    /** From a question's notification. */
+    private fun opened(intent: Intent) {
+        val id = intent.getStringExtra(QUESTION)
+        if (id in HubState.questions) ask(id!!)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        onScreen = true
+        val notices = Notices(this)
+        HubState.questions.keys.forEach(notices::withdraw)
+        tick.run()
+    }
+
+    /** The questions without an answer go back to their notifications: the hub still waits. */
+    override fun onStop() {
+        onScreen = false
+        main.removeCallbacks(tick)
+        if (!isChangingConfigurations) {
+            val notices = Notices(this)
+            HubState.questions.values.forEach(notices::ask)
+        }
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -72,7 +125,165 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun start() {
+    // --- where the user is ------------------------------------------------------------------
+
+    fun go(to: Place) {
+        if (to is Place.Tab) {
+            above.clear()
+            tab = to
+        } else if (above.lastOrNull() != to) {
+            above += to
+        }
+        draw()
+    }
+
+    fun back() {
+        if (above.isNotEmpty()) above.removeAt(above.lastIndex) else tab = Place.Tab.STATUS
+        draw()
+    }
+
+    private fun canGoBack() = above.isNotEmpty() || tab != Place.Tab.STATUS
+
+    @Deprecated("Until Android 13; then the callback of followBack")
+    @Suppress("DEPRECATION")
+    @SuppressLint("GestureBackNavigation")
+    override fun onBackPressed() {
+        if (canGoBack()) back() else super.onBackPressed()
+    }
+
+    /** Since Android 13 the system wants to know in advance whether Back stays in the app. */
+    private fun followBack() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val stays = canGoBack()
+        val callback = goBack
+        if (stays && callback == null) {
+            goBack = OnBackInvokedCallback(::back).also {
+                onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
+            }
+        } else if (!stays && callback != null) {
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+            goBack = null
+        }
+    }
+
+    private fun ask(id: String) {
+        shown += id
+        above.removeAll { it is Place.Question }
+        above += Place.Question(id)
+    }
+
+    /** The hub has something new. Several changes together are drawn once. */
+    private fun changed() {
+        if (redrawing) return
+        redrawing = true
+        main.post {
+            redrawing = false
+            if (!isDestroyed) follow()
+        }
+    }
+
+    private fun follow() {
+        shown.retainAll(HubState.questions.keys)
+        val answering = above.lastOrNull() as? Place.Question
+        val gone = answering != null && answering.id !in HubState.questions
+        if (gone) above.removeAt(above.lastIndex)
+        // A new question opens by itself, once: after Back it waits in Status.
+        val next = HubState.questions.keys.firstOrNull { it !in shown }
+        if (next != null && onScreen && (answering == null || gone)) ask(next)
+        // These two hold what the user is choosing or writing.
+        val place = above.lastOrNull() ?: tab
+        if (place != drawn || (place !is Place.Question && place !is Place.Command)) {
+            draw()
+        } else {
+            pages.refresh(place)
+            drawBar()
+        }
+    }
+
+    fun draw() {
+        val place = above.lastOrNull() ?: tab
+        val moved = place != drawn
+        drawn = place
+        page.removeAllViews()
+        pages.refresh(place)
+        pages.draw(page, place)
+        if (moved) scroll.scrollTo(0, 0)
+        drawBar()
+        followBack()
+    }
+
+    /** Draws [place] again, if the user is still there. */
+    fun redraw(place: Place) {
+        if (place == drawn) draw()
+    }
+
+    private fun drawBar() {
+        bar.removeAllViews()
+        for (item in Place.Tab.entries) {
+            val selected = item == tab
+            val color = getColor(if (selected) R.color.accent else R.color.quiet)
+            val title = getString(item.title)
+            val waiting = if (item == Place.Tab.STATUS) HubState.questions.size else 0
+            val icon = FrameLayout(this).apply {
+                val size = pages.ui.size(R.dimen.tile)
+                addView(
+                    ImageView(context).apply {
+                        setImageResource(item.icon)
+                        setColorFilter(color)
+                        scaleType = ImageView.ScaleType.CENTER
+                    },
+                    FrameLayout.LayoutParams(size, size * 3 / 4, Gravity.CENTER),
+                )
+                if (waiting > 0) {
+                    addView(
+                        TextView(context).apply {
+                            text = waiting.toString()
+                            gravity = Gravity.CENTER
+                            setTextColor(getColor(R.color.accent_text))
+                            setBackgroundResource(R.drawable.count)
+                            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_label))
+                        },
+                        FrameLayout.LayoutParams(size / 2, size / 2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { leftMargin = size / 2 },
+                    )
+                }
+            }
+            val button = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setBackgroundResource(R.drawable.pressed)
+                setPadding(0, pages.ui.size(R.dimen.space_1), 0, pages.ui.size(R.dimen.space_1))
+                addView(icon, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                addView(
+                    TextView(context).apply {
+                        text = title
+                        gravity = Gravity.CENTER
+                        setTextColor(color)
+                        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.text_label))
+                    },
+                    LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
+                )
+                contentDescription = if (waiting > 0) "$title, ${getString(R.string.question_waiting)}" else title
+                isSelected = selected
+                setOnClickListener { go(item) }
+            }
+            bar.addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+    }
+
+    /** Since Android 15 a window is drawn behind the system's bars, and the keyboard. */
+    private fun keepClearOfTheBars(root: View) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val keyboard = insets.getInsets(WindowInsets.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, max(bars.bottom, keyboard.bottom))
+            WindowInsets.CONSUMED
+        }
+    }
+
+    // --- the hub ----------------------------------------------------------------------------
+
+    fun startHub() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -81,157 +292,39 @@ class MainActivity : Activity() {
         HubService.start(this)
     }
 
+    fun stopHub() {
+        startService(HubService.stopping(this))
+    }
+
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         // The service was already running: only now can its notification be shown.
-        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) HubService.start(this)
-        showHub()
+        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED && HubState.port != null) HubService.start(this)
+        changed()
     }
 
-    private fun showHub() {
-        val port = HubState.port
-        val error = HubState.error
-        findViewById<Button>(R.id.toggle).setText(if (port == null) R.string.start else R.string.stop)
-        with(findViewById<TextView>(R.id.state)) {
-            setText(
-                when {
-                    port != null -> R.string.hub_running
-                    error != null -> R.string.hub_failed
-                    else -> R.string.hub_stopped
-                },
-            )
-            setTextColor(getColor(if (port != null) R.color.ok else if (error != null) R.color.danger else R.color.text))
-        }
-        with(findViewById<TextView>(R.id.detail)) {
-            text = if (port != null) getString(R.string.hub_running_detail) else error
-            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
-        }
-        val silent = !getSystemService(NotificationManager::class.java).areNotificationsEnabled()
-        findViewById<View>(R.id.silent).visibility = if (port != null && silent) View.VISIBLE else View.GONE
-        findViewById<View>(R.id.see).visibility = if (port != null && shown.isEmpty()) View.VISIBLE else View.GONE
-        if (port == null) {
-            shown = ""
-            programs.removeAllViews()
-        }
-    }
-
-    /** Asks the hub as an agent. An answer that comes when the screen has gone is dropped. */
-    private fun ask(request: JSONObject, then: (JSONObject) -> Unit) {
+    /** Calls the hub, and [then] with its answer, on the main thread. */
+    fun call(what: (java.util.function.Consumer<String>) -> Unit, then: (JSONObject) -> Unit) {
         runCatching {
-            Hub.request(request.toString()) { answer ->
-                main.post { if (!isDestroyed) then(JSONObject(answer)) }
-            }
-        }
-    }
-
-    private fun list() = ask(JSONObject().put("op", "list")) { answer ->
-        val connected = answer.optJSONArray("resources")
-        if (connected == null) {
-            say(getString(R.string.not_allowed), answer.optString("error"))
-        } else if (HubState.port != null && connected.toString() != shown) {
-            shown = connected.toString()
-            show(connected)
-            showHub()
-        }
-    }
-
-    private fun show(connected: JSONArray) {
-        programs.removeAllViews()
-        fun row(label: String, value: String) = layoutInflater.inflate(R.layout.line, programs, false).also {
-            it.findViewById<TextView>(R.id.label).text = label
-            it.findViewById<TextView>(R.id.value).text = value
-            programs.addView(it)
-        }
-        if (connected.length() == 0) row(getString(R.string.programs), getString(R.string.no_programs))
-        for (program in connected.objects()) {
-            val count = program.getInt("tools")
-            val row = row(program.getString("app"), resources.getQuantityString(R.plurals.commands, count, count))
-            row.isClickable = true
-            row.setBackgroundResource(R.drawable.row)
-            row.setOnClickListener { commands(program.getString("name")) }
-        }
-    }
-
-    private fun commands(program: String) =
-        ask(JSONObject().put("op", "tools").put("resource", program)) { answer ->
-            val tools = answer.optJSONArray("tools")?.objects().orEmpty()
-            AlertDialog.Builder(this)
-                .setTitle(program)
-                .setItems(tools.map { it.getString("name") }.toTypedArray()) { _, which -> compose(program, tools[which]) }
-                .setNegativeButton(R.string.close, null)
-                .show()
-        }
-
-    /** The command's arguments, one field each, as text or as JSON. */
-    private fun compose(program: String, tool: JSONObject) {
-        val schema = tool.optJSONObject("input_schema")?.optJSONObject("properties") ?: JSONObject()
-        val names = schema.keys().asSequence().toList()
-        val form = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val side = resources.getDimensionPixelSize(R.dimen.dialog_side)
-            setPadding(side, 0, side, 0)
-        }
-        val fields = names.associateWith { name -> EditText(this).apply { hint = name }.also(form::addView) }
-        AlertDialog.Builder(this)
-            .setTitle(tool.getString("name"))
-            .setMessage(tool.getString("description"))
-            .setView(form)
-            .setPositiveButton(R.string.run) { _, _ ->
-                val arguments = JSONObject()
-                for ((name, field) in fields) {
-                    val text = field.text.toString()
-                    if (text.isEmpty()) continue
-                    val isText = schema.optJSONObject(name)?.optString("type") == "string"
-                    arguments.put(name, if (isText) text else runCatching { JSONTokener(text).nextValue() }.getOrDefault(text))
-                }
-                val call = JSONObject().put("op", "call").put("resource", program)
-                    .put("tool", tool.getString("name")).put("arguments", arguments)
-                ask(call) { answer ->
-                    if (answer.optBoolean("ok")) {
-                        result(tool.getString("name"), answer.opt("content"))
-                    } else {
-                        say(getString(R.string.not_run), answer.optString("error"))
-                    }
-                }
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    /** What the command returned: text, or blocks of text and images. */
-    private fun result(command: String, content: Any?) {
-        val blocks = (content as? JSONArray)?.takeIf { it.optJSONObject(0)?.has("type") == true }
-            ?: return say(command, content.toString())
-        val view = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val side = resources.getDimensionPixelSize(R.dimen.dialog_side)
-            setPadding(side, side, side, 0)
-        }
-        for (block in blocks.objects()) {
-            if (block.optString("type") == "image") {
-                val bytes = Base64.decode(block.getString("data"), Base64.DEFAULT)
-                view.addView(
-                    ImageView(this).apply {
-                        adjustViewBounds = true
-                        contentDescription = command
-                        setImageBitmap(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-                    },
-                )
-            } else {
-                view.addView(TextView(this).apply { text = block.optString("text") })
-            }
-        }
-        AlertDialog.Builder(this).setTitle(command).setView(ScrollView(this).apply { addView(view) })
-            .setPositiveButton(R.string.close, null).show()
-    }
-
-    private fun say(title: String, text: String) {
-        AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton(R.string.close, null).show()
+            what { answer -> main.post { if (!isDestroyed) then(JSONObject(answer)) } }
+        }.onFailure { then(JSONObject().put("ok", false).put("error", it.message)) }
     }
 
     companion object {
-        /** Whether a question can open at once, over this screen. */
-        var inFront = false
+        private const val QUESTION = "question"
+
+        /** Whether the user is looking at Clak: then a question needs no notification. */
+        var onScreen = false
             private set
+
+        // They outlive the window, which Android makes again when the theme changes.
+        private var tab = Place.Tab.STATUS
+        private val above = ArrayList<Place>()
+
+        /** The questions that have already opened by themselves. */
+        private val shown = HashSet<String>()
+
+        fun question(context: Context, id: String): Intent =
+            Intent(context, MainActivity::class.java).putExtra(QUESTION, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

@@ -1,27 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Clak</string>
+    <string name="status">Status</string>
+    <string name="programs">Programs</string>
+    <string name="log">Log</string>
+    <string name="settings">Settings</string>
+    <string name="back">Back</string>
+    <string name="question">Question</string>
+
     <string name="hub_stopped">Hub stopped</string>
     <string name="hub_running">Hub running</string>
-    <string name="hub_running_detail">Until you stop it. On this phone only.</string>
-    <string name="stopped_by_android">Android stopped it. Open Clak to start it again.</string>
     <string name="hub_failed">The hub didn\'t start</string>
+    <string name="hub_running_detail">On this phone, until you stop it</string>
+    <string name="hub_stopped_detail">Start it to let agents use the apps on this phone.</string>
+    <string name="stopped_by_android">Android stopped it. Open Clak to start it again.</string>
+    <string name="started">Started %1$s</string>
     <string name="start">Start the hub</string>
     <string name="stop">Stop the hub</string>
     <string name="stop_short">Stop</string>
-    <string name="silent">Notifications are off: Clak can only ask you while it is open.</string>
-    <string name="see_programs">See the connected apps</string>
-    <string name="programs">Apps</string>
-    <string name="no_programs">No app is connected.</string>
-    <plurals name="commands">
-        <item quantity="one">%d command</item>
-        <item quantity="other">%d commands</item>
-    </plurals>
-    <string name="not_allowed">Not allowed</string>
-    <string name="not_run">The command didn\'t run</string>
+
+    <string name="needs_you">Needs you</string>
+    <string name="waiting_answer">Waiting for your answer</string>
+    <string name="silent">Notifications are off</string>
+    <string name="silent_detail">Clak can only ask you while it is open.</string>
+    <string name="open_settings">Open settings</string>
+    <string name="agents">Agents</string>
+    <string name="no_agents">No agents connected. Remote access isn\'t there yet: for now you can try a command as an agent, from its page.</string>
+    <string name="connected_when">Connected %1$s</string>
+    <string name="no_programs_in_use">No programs in use</string>
+    <string name="not_used">Not used yet</string>
+    <string name="last_call">%1$s · last %2$s</string>
+    <string name="revoke">Revoke</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="blocked">Blocked for %1$s</string>
+    <string name="unblock">Unblock</string>
+
+    <string name="connected">Connected</string>
+    <string name="allowed_apps">Allowed, not connected</string>
+    <string name="no_programs">No app is connected. Open one that works with Clak and connect it from there.</string>
+    <string name="hub_needed">The hub is stopped: start it in Status.</string>
+    <string name="allowed_when">Allowed %1$s</string>
+    <string name="forget">Forget this app</string>
+    <string name="forget_detail">It will have to ask you again to connect.</string>
+    <string name="commands">Commands</string>
+    <string name="gone">This app has disconnected.</string>
+
+    <string name="state_approved">Approved</string>
+    <string name="state_approved_detail">Runs for the agents you let use this app, until the command changes</string>
+    <string name="state_ask">Ask every time</string>
+    <string name="state_ask_detail">Each call asks you</string>
+    <string name="state_off">Disabled</string>
+    <string name="state_off_detail">Agents can\'t run it, nor see it</string>
+    <string name="who_may">When an agent runs it</string>
+    <string name="try_it">Try it</string>
     <string name="run">Run</string>
-    <string name="cancel">Cancel</string>
-    <string name="close">Close</string>
+    <string name="run_as_agent">Run as an agent, with its questions</string>
+    <string name="running">Running…</string>
+    <string name="result">Result</string>
+    <string name="not_run">The command didn\'t run</string>
+    <string name="empty_result">It returned nothing.</string>
+
+    <string name="no_log">No activity yet</string>
+
+    <string name="notifications">Notifications</string>
+    <string name="notifications_detail">For the questions, and to see that the hub is running</string>
+    <string name="battery">Battery</string>
+    <string name="battery_ok">Android lets Clak run in the background</string>
+    <string name="battery_detail">If the hub stops by itself, exclude Clak from battery optimization</string>
+    <string name="remote">Remote access</string>
+    <string name="remote_detail">Not there yet: only the apps on this phone can reach the hub.</string>
+    <string name="about">About</string>
+    <string name="version">Clak for Android, a prototype. Version %1$s.</string>
+
     <string name="channel_hub">Hub running</string>
     <string name="channel_questions">Questions</string>
     <string name="question_waiting">Clak has a question for you</string>
@@ -31,5 +81,26 @@
     <string name="allow_once">Allow once</string>
     <string name="allow_session">Allow session</string>
     <string name="approve">Approve</string>
-    <string name="prototype">A prototype: apps on this phone can connect, Claude can\'t yet. Version %1$s.</string>
+
+    <string name="just_now">just now</string>
+    <plurals name="minutes_ago">
+        <item quantity="one">%d minute ago</item>
+        <item quantity="other">%d min ago</item>
+    </plurals>
+    <plurals name="hours_ago">
+        <item quantity="one">%d hour ago</item>
+        <item quantity="other">%d hours ago</item>
+    </plurals>
+    <plurals name="days_ago">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <plurals name="command_count">
+        <item quantity="one">%d command</item>
+        <item quantity="other">%d commands</item>
+    </plurals>
+    <plurals name="calls">
+        <item quantity="one">%d call</item>
+        <item quantity="other">%d calls</item>
+    </plurals>
 </resources>

@@ -50,10 +50,10 @@ class HubService : Service() {
             val started = runCatching { Hub.start(home) }
             main.post {
                 started.onSuccess {
-                    // Two taps are one hub, and one thread that takes its questions.
+                    // Two taps are one hub, and one thread that listens to it.
                     if (HubState.port == null) {
                         HubState.running(it)
-                        Thread(::listen, "questions").start()
+                        Thread(::listen, "hub").start()
                     }
                 }.onFailure {
                     HubState.stopped(it.message ?: it.toString())
@@ -95,20 +95,19 @@ class HubService : Service() {
         super.onDestroy()
     }
 
-    /** The hub's questions, until it stops. */
+    /** What the hub says, until it stops. */
     private fun listen() {
         while (true) {
             val news = JSONObject(Hub.next() ?: return)
             val question = news.optJSONObject("ask")
+            val message = news.optJSONObject("panel")
             main.post {
                 if (question != null) {
+                    // On screen, the question itself; otherwise its notification.
+                    if (!MainActivity.onScreen) notices.ask(question)
                     HubState.asked(question)
-                    // In front, the question itself; otherwise its notification.
-                    if (MainActivity.inFront) {
-                        startActivity(QuestionActivity.of(this, question.getString("id")))
-                    } else {
-                        notices.ask(question)
-                    }
+                } else if (message != null) {
+                    HubState.told(message)
                 } else {
                     val id = news.getString("withdrawn")
                     notices.withdraw(id)

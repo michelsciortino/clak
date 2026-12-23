@@ -109,10 +109,15 @@ is the library, not Clak, that lets go.
 
 ### 4. Questions
 
-The hub's questions wait in a queue (`clak-android`'s `Questions`) until Kotlin takes them. With
-Clak in front the question opens at once; otherwise there is a notification, which opens it in
-full. **Allow** exists only there, after unlocking the phone; **Deny** is also on the
-notification. Without permission to post notifications, the hub can ask only while Clak is
+What the hub has to show waits in a queue (`clak-android`'s `Screen`) until Kotlin takes it: its
+questions, and what the desktop's panel gets, the state and the log. So the app has the
+desktop's tabs, Status, Programs, Log and Settings, in one window (`MainActivity`, `Pages`).
+
+A question opens as a page of that window when Clak is on screen; otherwise there is a
+notification, which opens it. **Allow** exists only on the page, after unlocking the phone;
+**Deny** is also on the notification. Leaving the page isn't an answer: the question waits in
+Status, and in its notification once the user leaves Clak, until the hub withdraws it after
+120 seconds. Without permission to post notifications, the hub can ask only while Clak is
 open, and says so.
 
 The question has the same parts, order and words as on the desktop:
@@ -154,6 +159,16 @@ adds a way in from the internet, so it should be a separate, optional crate
 | A bypass is left on | No bypass for remote agents |
 | A remote agent widens its own access | `settings` isn't offered to remote agents |
 
+## Where we are
+
+On a phone, with the first prototype: the hub starts, the test app connects after the user's
+yes, and its three commands run, the one that returns a picture included.
+
+To be tried: the hub and a connected app after some time with the screen off; what the
+makers' battery savers do; Android stopping the process and starting it again.
+
+Next: the agreement on the security section, then step 4.
+
 ## Building the prototype
 
 It needs JDK 21, the Android SDK with the NDK named in `android/app/build.gradle.kts`, and Rust's
@@ -175,8 +190,8 @@ Each one is a pull request of its own.
 1. **Hub** (done): `app_channel::serve` on any attested stream. No change in behaviour.
 2. **Agent:** the shim's messages in a module shared by the transports. No change in behaviour.
 3. **Android prototype** (done, to be tried on a phone): the hub in an app, the bound service,
-   the questions, and a test app. Its commands are called from Clak's own screen, which asks
-   for every permission as an agent would, without internet.
+   the questions, the panel, and a test app. Its commands are called from Clak's own screen,
+   directly or as an agent would, with its questions, without internet.
 4. **Remote access:** `AgentOrigin`, Streamable HTTP, OAuth, notifications.
 5. **End to end:** Claude runs the test app's command through a tunnel.
 6. **The photo editor**, as a separate project.
