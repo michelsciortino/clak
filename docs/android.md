@@ -226,13 +226,12 @@ yes, and its three commands run, the one that returns a picture included.
 
 Remote access works in the tests, over real HTTP on loopback: discovery, sign-in, a command that
 returns a picture, refresh, revocation. On a phone, through ngrok, Claude signed in and used the
-test app from a conversation: it read the note, added a line, and got the picture back.
+test app from a conversation: it read the note, added a line, and got the picture back. The test app
+is an MCP server that knows nothing of Clak, added in Programs.
 
 To be tried: the hub and a connected app after some time with the screen off; what the
 makers' battery savers do; Android stopping the process and starting it again; the tunnel when
 the phone goes from Wi-Fi to mobile data, or sleeps.
-
-To be tried too: an app added as an MCP server, on a phone.
 
 Next: the agreement on the security section, and a try of the photo engine on a phone.
 
