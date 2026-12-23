@@ -1,5 +1,6 @@
 //! An MCP client over the stdio transport: the server is a program the hub starts, and
-//! JSON-RPC messages travel one per line on its stdin and stdout. Stderr is its log:
+//! JSON-RPC messages travel one per line on its stdin and stdout. The same messages can travel
+//! on any other pair of streams ([`McpStdio::over`]). Stderr is its log:
 //! its last lines are kept, to tell why it stopped.
 //!
 //! The program lives as long as the client. When the last reference goes away stdin is
@@ -22,7 +23,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -141,12 +142,62 @@ impl McpStdio {
         let tree = Tree::of(&child);
         let (stdin, stdout, stderr) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take());
-        let (Some(mut stdin), Some(stdout), Some(stderr)) = (stdin, stdout, stderr) else {
+        let (Some(stdin), Some(stdout), Some(stderr)) = (stdin, stdout, stderr) else {
             return Err(McpError::Transport(
                 "the program's input and output are not available".into(),
             ));
         };
 
+        let client = McpStdio::writing(stdin, can_elicit, "the program closed its input");
+        let shared = client.shared.clone();
+        tokio::spawn(read_stderr(BufReader::new(stderr), shared.clone()));
+        let out = client.out.clone();
+        let reading = shared.clone();
+        tokio::spawn(async move {
+            if !read_messages(BufReader::new(stdout), &reading, out, can_elicit).await {
+                return;
+            }
+            // stdout closed: the program is ending, or has ended. Whoever watches it tells why.
+            tokio::select! {
+                _ = reading.ended.cancelled() => {}
+                _ = tokio::time::sleep(GRACE) => reading.end("the program closed its output".into()),
+            }
+        });
+        tokio::spawn(watch(child, tree, shared, client.stop.clone()));
+        Ok(client)
+    }
+
+    /// A server that is already there, on the other end of `stream`: `who` is what its errors
+    /// call it. Dropping the client closes the stream.
+    pub fn over<S>(stream: S, who: &'static str, can_elicit: bool) -> McpStdio
+    where
+        S: AsyncRead + AsyncWrite + Send + 'static,
+    {
+        let (reader, writer) = tokio::io::split(stream);
+        let client = McpStdio::writing(writer, can_elicit, "the connection closed");
+        let (shared, out, stop) = (
+            client.shared.clone(),
+            client.out.clone(),
+            client.stop.clone(),
+        );
+        tokio::spawn(async move {
+            tokio::select! {
+                // Both halves must go, for the stream to close.
+                _ = stop.cancelled() => {}
+                _ = read_messages(BufReader::new(reader), &shared, out, can_elicit) => {}
+            }
+            shared.end(format!("{who} closed the connection"));
+        });
+        client
+    }
+
+    /// The client, with the task that writes. There is only one writer: one message per line,
+    /// in the order they were sent. When the client goes away the writer closes (the queue
+    /// doesn't: whoever reads holds it too).
+    fn writing<W>(mut writer: W, can_elicit: bool, closed: &'static str) -> McpStdio
+    where
+        W: AsyncWrite + Unpin + Send + 'static,
+    {
         let shared = Arc::new(Shared {
             state: Mutex::new(State::default()),
             list_changed: Notify::new(),
@@ -155,41 +206,29 @@ impl McpStdio {
         });
         let stop = CancellationToken::new();
         let (out, mut queue) = mpsc::unbounded_channel::<String>();
-
-        // There is only one writer: one message per line, in the order they were sent. When
-        // the client goes away stdin closes (the queue doesn't: whoever reads stdout holds it too).
         let closing = stop.clone();
-        let writer = shared.clone();
+        let ending = shared.clone();
         tokio::spawn(async move {
             while let Some(line) = tokio::select! {
                 line = queue.recv() => line,
                 _ = closing.cancelled() => None,
             } {
-                if stdin.write_all(line.as_bytes()).await.is_err()
-                    || stdin.write_all(b"\n").await.is_err()
-                    || stdin.flush().await.is_err()
+                if writer.write_all(line.as_bytes()).await.is_err()
+                    || writer.write_all(b"\n").await.is_err()
+                    || writer.flush().await.is_err()
                 {
-                    writer.end("the program closed its input".into());
+                    ending.end(closed.into());
                     break;
                 }
             }
         });
-        tokio::spawn(read_stderr(BufReader::new(stderr), shared.clone()));
-        tokio::spawn(read_stdout(
-            BufReader::new(stdout),
-            shared.clone(),
-            out.clone(),
-            can_elicit,
-        ));
-        tokio::spawn(watch(child, tree, shared.clone(), stop.clone()));
-
-        Ok(McpStdio {
+        McpStdio {
             out,
             shared,
             next_id: AtomicI64::new(0),
             can_elicit,
             stop,
-        })
+        }
     }
 
     /// The instructions for how the server wants to be used, if it has any.
@@ -394,22 +433,23 @@ impl Drop for Waiting<'_> {
 }
 
 /// The server's messages, one per line: responses, its requests, notifications. A line
-/// that isn't JSON (a server that writes its log on stdout) is skipped.
-async fn read_stdout<R: AsyncBufRead + Unpin>(
+/// that isn't JSON (a server that writes its log on stdout) is skipped. True at the end;
+/// false if a message can't be read, and then the client has already ended.
+async fn read_messages<R: AsyncBufRead + Unpin>(
     mut reader: R,
-    shared: Arc<Shared>,
+    shared: &Arc<Shared>,
     out: mpsc::UnboundedSender<String>,
     can_elicit: bool,
-) {
+) -> bool {
     let mut line = Vec::new();
     loop {
         line.clear();
         match read_line(&mut reader, &mut line).await {
             Ok(true) => {}
-            Ok(false) => break,
+            Ok(false) => return true,
             Err(e) => {
                 shared.end(format!("the program sent an unreadable message ({e})"));
-                return;
+                return false;
             }
         }
         let Ok(Value::Object(message)) = wire::parse(&line) else {
@@ -418,7 +458,7 @@ async fn read_stdout<R: AsyncBufRead + Unpin>(
         let method = wire::str(message.get("method")).map(str::to_owned);
         let id = message.get("id").filter(|v| !v.is_null()).cloned();
         match (method, id) {
-            (None, Some(id)) => answer(&shared, &message, &id),
+            (None, Some(id)) => answer(shared, &message, &id),
             (Some(method), Some(id)) => {
                 let parameters = message
                     .get("params")
@@ -452,11 +492,6 @@ async fn read_stdout<R: AsyncBufRead + Unpin>(
             }
             _ => {}
         }
-    }
-    // stdout closed: the program is ending, or has ended. Whoever watches it tells why.
-    tokio::select! {
-        _ = shared.ended.cancelled() => {}
-        _ = tokio::time::sleep(GRACE) => shared.end("the program closed its output".into()),
     }
 }
 
