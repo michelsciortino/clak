@@ -9,7 +9,9 @@ const css = readFileSync(new URL("../ui/clak.css", import.meta.url), "utf8").rep
 const res = new URL("../android/app/src/main/res/", import.meta.url);
 
 /** The ones the app uses: its lint refuses the others. */
-const NAMES = ["accent", "accent-text", "text", "quiet", "solid", "card", "stroke", "subtle", "danger", "ok"];
+const NAMES = [
+  "accent", "accent-text", "text", "quiet", "solid", "card", "stroke", "subtle", "caution", "caution-bg", "danger", "ok",
+];
 
 function variables(block) {
   if (!block) throw new Error("ui/clak.css: a :root block is missing");

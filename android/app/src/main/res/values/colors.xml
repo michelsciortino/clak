@@ -9,6 +9,8 @@
     <color name="card">#FFFFFFFF</color>
     <color name="stroke">#1C161E30</color>
     <color name="subtle">#1C6E7687</color>
+    <color name="caution">#FF895007</color>
+    <color name="caution_bg">#FFFFF3D8</color>
     <color name="danger">#FFB52635</color>
     <color name="ok">#FF13704B</color>
 </resources>

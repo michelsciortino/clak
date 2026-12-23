@@ -97,3 +97,7 @@ androidComponents {
         variant.sources.jniLibs?.addGeneratedSourceDirectory(cargoBuild, CargoBuild::libraries)
     }
 }
+
+dependencies {
+    implementation(project(":kit"))
+}

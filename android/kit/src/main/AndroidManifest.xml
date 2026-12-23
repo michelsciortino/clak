@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- To see Clak, and the prototype next to it: Android hides the other apps. -->
+    <queries>
+        <package android:name="dev.clak.android" />
+        <package android:name="dev.clak.android.debug" />
+    </queries>
+
+    <application>
+        <!-- Clak holds on to it while the app is connected (AwakeService). It does nothing for
+             whoever else binds to it. -->
+        <service
+            android:name=".AwakeService"
+            android:exported="true"
+            tools:ignore="ExportedService" />
+    </application>
+</manifest>

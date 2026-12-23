@@ -3,9 +3,33 @@
     <string name="app_name">Clak</string>
     <string name="hub_stopped">Hub stopped</string>
     <string name="hub_running">Hub running</string>
+    <string name="hub_running_detail">Until you stop it. On this phone only.</string>
+    <string name="stopped_by_android">Android stopped it. Open Clak to start it again.</string>
     <string name="hub_failed">The hub didn\'t start</string>
-    <string name="on_this_phone">On this phone, port %1$d</string>
     <string name="start">Start the hub</string>
     <string name="stop">Stop the hub</string>
-    <string name="prototype">A prototype: apps and agents can\'t connect yet. Version %1$s.</string>
+    <string name="stop_short">Stop</string>
+    <string name="silent">Notifications are off: Clak can only ask you while it is open.</string>
+    <string name="see_programs">See the connected apps</string>
+    <string name="programs">Apps</string>
+    <string name="no_programs">No app is connected.</string>
+    <plurals name="commands">
+        <item quantity="one">%d command</item>
+        <item quantity="other">%d commands</item>
+    </plurals>
+    <string name="not_allowed">Not allowed</string>
+    <string name="not_run">The command didn\'t run</string>
+    <string name="run">Run</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+    <string name="channel_hub">Hub running</string>
+    <string name="channel_questions">Questions</string>
+    <string name="question_waiting">Clak has a question for you</string>
+    <string name="review">Review</string>
+    <string name="deny">Deny</string>
+    <string name="allow">Allow</string>
+    <string name="allow_once">Allow once</string>
+    <string name="allow_session">Allow session</string>
+    <string name="approve">Approve</string>
+    <string name="prototype">A prototype: apps on this phone can connect, Claude can\'t yet. Version %1$s.</string>
 </resources>

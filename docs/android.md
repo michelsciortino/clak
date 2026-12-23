@@ -1,8 +1,9 @@
 # Clak on Android (proposal)
 
 **Status: draft for discussion.** Written against `main` at `e80d47a` (0.4). Of what follows,
-only a first prototype exists: an app that starts and stops the hub. Nothing can connect to
-it, and every permission is denied.
+a prototype has the parts that stay on the phone: the hub in a foreground service, the bound
+service for the apps, the questions, and a test app. Nothing is reachable from outside the
+phone: remote access, and so Claude, isn't there.
 
 ## Goal
 
@@ -27,8 +28,8 @@ command line, MCP servers over stdio, controlling apps that have no Clak extensi
 
 ## What we can keep
 
-- **The hub.** It builds for Android without changes and links with the NDK, for arm64 and
-  x86_64 (`crates/clak-android`). It still has to be tried on a phone.
+- **The hub.** It builds for Android and runs on a phone (`crates/clak-android`). Its one
+  change is `Hub::connect`, for a connection that doesn't come through the port.
 - **The three tools.** `clak-shim` offers `programs`, `commands` and `run`, and they never
   change. A connector needs exactly this: a new app doesn't change Claude's tool list.
 - **Images in results.** The shim already passes them through.
@@ -84,7 +85,7 @@ can't read `/proc/net`
 ([privacy changes](https://developer.android.com/about/versions/10/privacy/changes)), and
 an app can't read another app's files, so it can't read `daemon.json` either.
 
-Proposal: a **bound service** instead of the port and the token.
+So there is a **bound service** instead of the port and the token (`ConnectService`).
 
 1. The app binds to Clak's service.
 2. Clak reads the caller with `Binder.getCallingUid()`, then its package and the SHA-256 of
@@ -94,25 +95,38 @@ Proposal: a **bound service** instead of the port and the token.
 An app is remembered by package **and** certificate: an update keeps its permission, a
 different app with the same name doesn't get it. UIDs shared by several packages are refused.
 
-In `clak-hub`, `app_channel::serve` takes a `TcpStream` and its two ports. It would take any
-stream, plus an origin that is already attested. Desktop behaviour stays the same.
+In `clak-hub`, `app_channel::serve` takes any stream and says where the origin comes from:
+from the two ports, as before, or already attested. The desktop behaves as it did.
 
-The app side is a small Kotlin library: bind, register, offer commands, answer calls.
+The app side is a small Kotlin library, `android/kit`: bind, register, offer commands, answer
+calls. `android/sample` is the smallest app that uses it.
+
+**Awake.** Android freezes the apps that aren't in front, and a frozen app doesn't answer a
+command. While an app is connected, Clak binds to a service of the library in that app, and
+so lends it the priority of its own foreground service. An app can hold this only as long as it
+keeps the connection's binder; one the user denied should lose it at once, and today it
+is the library, not Clak, that lets go.
 
 ### 4. Questions
 
-`ConsentPrompt` for Android posts a notification with the app, the command and what Claude
-sends. Tapping it opens the full question. **Allow** exists only there, after unlocking
-the phone; **Deny** is also on the notification. Without permission to post notifications, new
-requests are denied.
+The hub's questions wait in a queue (`clak-android`'s `Questions`) until Kotlin takes them. With
+Clak in front the question opens at once; otherwise there is a notification, which opens it in
+full. **Allow** exists only there, after unlocking the phone; **Deny** is also on the
+notification. Without permission to post notifications, the hub can ask only while Clak is
+open, and says so.
 
 The question has the same parts, order and words as on the desktop:
 see [the design system](design-system.md).
 
 ### 5. Living in the background
 
-The hub needs a foreground service with a visible notification and a Stop button. Its type
-is an open question: `dataSync` is limited to
+The hub runs in a foreground service with a visible notification and a Stop button, until the
+user stops it. If Android ends the process to make room, it starts the service again; if it
+doesn't allow that, a notification says that the hub has stopped. Some makers' battery savers
+end apps anyway: Clak can't prevent it, only be excluded from them in the phone's settings.
+Since Android 14 the notification can be swiped away, and the hub keeps running.
+
+Its type is `specialUse`, to be confirmed: `dataSync` is limited to
 [6 hours in 24](https://developer.android.com/develop/background-work/services/fgs/timeout)
 for apps that target Android 15; `specialUse` needs a justification on Google Play.
 
@@ -158,10 +172,11 @@ one on the phone. A release needs a key of ours, and is not set up.
 
 Each one is a pull request of its own.
 
-1. **Hub:** `app_channel::serve` on any attested stream. No change in behaviour.
+1. **Hub** (done): `app_channel::serve` on any attested stream. No change in behaviour.
 2. **Agent:** the shim's messages in a module shared by the transports. No change in behaviour.
-3. **Android prototype:** the hub in an app (done, to be tried on a phone), the bound service,
-   and a test app with one command. Called from the phone, without internet.
+3. **Android prototype** (done, to be tried on a phone): the hub in an app, the bound service,
+   the questions, and a test app. Its commands are called from Clak's own screen, which asks
+   for every permission as an agent would, without internet.
 4. **Remote access:** `AgentOrigin`, Streamable HTTP, OAuth, notifications.
 5. **End to end:** Claude runs the test app's command through a tunnel.
 6. **The photo editor**, as a separate project.

@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Android asks it for any socket, even one that stays on the phone. -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+
+    <!-- The hub keeps running with the screen off, and says so in a notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Nothing may be drawn over a question. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
     <application
         android:allowBackup="false"
@@ -19,5 +29,32 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".QuestionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="" />
+
+        <service
+            android:name=".HubService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Lets the apps the user chose answer the user's AI agent, until the user stops it." />
+        </service>
+
+        <!-- Open to every app: who calls is read from the system, and the user is asked. -->
+        <service
+            android:name=".ConnectService"
+            android:exported="true"
+            tools:ignore="ExportedService" />
+
+        <!-- For the apps that connect; Clak only takes the interface from the library. -->
+        <service
+            android:name="dev.clak.kit.AwakeService"
+            tools:node="remove" />
     </application>
 </manifest>

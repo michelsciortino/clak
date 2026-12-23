@@ -1,0 +1,146 @@
+package dev.clak.android
+
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+/**
+ * Keeps the hub running until the user stops it, here or from its notification. If Android
+ * ends the process to make room, it starts the service again, and the hub with it.
+ */
+class HubService : Service() {
+    private val main = Handler(Looper.getMainLooper())
+    private val notices by lazy { Notices(this) }
+    private var stopping = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            STOP -> stop()
+            DENY -> {
+                intent.getStringExtra(QUESTION)?.let { answer(this, it, "deny") }
+                // A notification left over by a hub that has gone must not start another.
+                if (HubState.port == null) stop()
+            }
+            // Without an intent, it is Android starting it again.
+            else -> start()
+        }
+        return if (stopping) START_NOT_STICKY else START_STICKY
+    }
+
+    private fun start() {
+        if (!stayInFront()) {
+            stop()
+            return
+        }
+        if (HubState.port != null) return
+        notices.clearStopped()
+        val home = File(filesDir, "hub").path
+        hubThread.execute {
+            val started = runCatching { Hub.start(home) }
+            main.post {
+                started.onSuccess {
+                    // Two taps are one hub, and one thread that takes its questions.
+                    if (HubState.port == null) {
+                        HubState.running(it)
+                        Thread(::listen, "questions").start()
+                    }
+                }.onFailure {
+                    HubState.stopped(it.message ?: it.toString())
+                    stop()
+                }
+            }
+        }
+    }
+
+    /**
+     * Since Android 12 the system can refuse it when it is the one starting the service again:
+     * then the hub can't go on, and the user is told instead of finding out.
+     */
+    private fun stayInFront(): Boolean = try {
+        val notice = notices.running()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(Notices.RUNNING, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(Notices.RUNNING, notice)
+        }
+        true
+    } catch (_: IllegalStateException) {
+        notices.stopped()
+        false
+    }
+
+    private fun stop() {
+        stopping = true
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        HubState.questions.keys.forEach { notices.withdraw(it) }
+        val failed = HubState.error
+        HubState.stopped(failed)
+        ConnectService.letGo(this)
+        hubThread.execute { Hub.stop() }
+        super.onDestroy()
+    }
+
+    /** The hub's questions, until it stops. */
+    private fun listen() {
+        while (true) {
+            val news = JSONObject(Hub.next() ?: return)
+            val question = news.optJSONObject("ask")
+            main.post {
+                if (question != null) {
+                    HubState.asked(question)
+                    // In front, the question itself; otherwise its notification.
+                    if (MainActivity.inFront) {
+                        startActivity(QuestionActivity.of(this, question.getString("id")))
+                    } else {
+                        notices.ask(question)
+                    }
+                } else {
+                    val id = news.getString("withdrawn")
+                    notices.withdraw(id)
+                    HubState.closed(id)
+                }
+            }
+        }
+    }
+
+    companion object {
+        private const val STOP = "dev.clak.android.STOP"
+        private const val DENY = "dev.clak.android.DENY"
+        private const val QUESTION = "question"
+
+        /** Starting and stopping, one after the other. */
+        private val hubThread = Executors.newSingleThreadExecutor()
+
+        fun start(context: Context) {
+            context.startForegroundService(Intent(context, HubService::class.java))
+        }
+
+        fun stopping(context: Context): Intent = Intent(context, HubService::class.java).setAction(STOP)
+
+        fun denying(context: Context, id: String): Intent =
+            Intent(context, HubService::class.java).setAction(DENY).putExtra(QUESTION, id)
+
+        /** The user's answer: false if it came too late. On the main thread. */
+        fun answer(context: Context, id: String, answer: String, always: Boolean = false): Boolean {
+            val taken = Hub.answer(id, answer, always)
+            context.getSystemService(NotificationManager::class.java).cancel(id, Notices.QUESTION)
+            HubState.closed(id)
+            return taken
+        }
+    }
+}

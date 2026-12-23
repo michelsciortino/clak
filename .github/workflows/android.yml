@@ -57,12 +57,17 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "platforms;android-$api" > /dev/null
 
-      - name: The hub starts and stops
+      - name: The hub, an app and the user's answers
         run: cargo test --locked -p clak-android
 
-      - name: APK and lint
+      - name: The hub the library is tested against
+        run: cargo build --locked -p clak-daemon
+
+      - name: APKs, lint and the library's tests
         working-directory: android
-        run: ./gradlew --no-daemon -PclakBuild=${{ github.run_number }} assembleDebug lintDebug
+        env:
+          CLAK_DAEMON: ${{ github.workspace }}/target/debug/clak-daemon
+        run: ./gradlew --no-daemon -PclakBuild=${{ github.run_number }} assembleDebug lintDebug :kit:testDebugUnitTest
 
       # Phones with 16 KB memory pages refuse libraries aligned to 4 KB.
       - name: Native libraries
@@ -82,10 +87,12 @@ jobs:
             fi
           done
           mv "$apk" "$RUNNER_TEMP/clak-android-${{ github.run_number }}-debug.apk"
+          mv android/sample/build/outputs/apk/debug/sample-debug.apk \
+            "$RUNNER_TEMP/clak-android-${{ github.run_number }}-test-app.apk"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clak-android-debug
-          path: ${{ runner.temp }}/clak-android-*-debug.apk
+          path: ${{ runner.temp }}/clak-android-*.apk
           if-no-files-found: error
           retention-days: 30
