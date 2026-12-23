@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -139,6 +140,24 @@ class Ui(private val activity: Activity) {
         setPadding(side, 0, side, 0)
         minHeight = size(R.dimen.target)
         setOnClickListener { click() }
+    }
+
+    /** A label and, under it, where the user writes. Neither the system nor another app keeps it. */
+    fun field(into: LinearLayout, label: CharSequence, value: String, type: Int, hint: String = "", mono: Boolean = false): EditText {
+        val name = text(into, label, size = R.dimen.text_small, mono = mono)
+        name.setPadding(0, size(R.dimen.space_3), 0, 0)
+        val field = EditText(activity).apply {
+            id = View.generateViewId()
+            inputType = type
+            this.hint = hint
+            setText(value)
+            minHeight = size(R.dimen.target)
+            isSaveEnabled = false
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        }
+        name.labelFor = field.id
+        into.addView(field, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        return field
     }
 
     fun badge(into: LinearLayout, text: String, color: Int) {

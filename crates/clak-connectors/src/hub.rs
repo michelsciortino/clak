@@ -10,9 +10,10 @@
 //!
 //! [`Core::set_connectors`]: clak_hub::Core::set_connectors
 
+use crate::apps::{self, Apps};
 use crate::connector::{self, ConnectorProbe, same_origin, same_url};
 use crate::launch::Launch;
-use crate::live::{Changed, Connector, Row, phase};
+use crate::live::{Changed, Connector, Row, Ways, phase};
 use crate::mcp_http::{AccessToken, StaticToken, new_http_client};
 use crate::oauth::{
     self, OAuthClient, OAuthError, OAuthGrant, OpenBrowser, SIGN_IN_TIMEOUT, Status,
@@ -50,6 +51,7 @@ pub struct ConnectorHub {
     http: Client,
     inner: Mutex<Inner>,
     open_browser: Mutex<OpenBrowser>,
+    apps: Mutex<Option<Arc<dyn Apps>>>,
     sign_in_timeout: Mutex<Duration>,
     /// One view at a time: two close changes don't deliver the old view last.
     view: Mutex<()>,
@@ -73,6 +75,7 @@ impl ConnectorHub {
                 running: HashMap::new(),
             }),
             open_browser: Mutex::new(system_browser()),
+            apps: Mutex::new(None),
             sign_in_timeout: Mutex::new(SIGN_IN_TIMEOUT),
             view: Mutex::new(()),
             me: me.clone(),
@@ -89,6 +92,12 @@ impl ConnectorHub {
     /// own, the tests one that follows the page by itself.
     pub fn set_open_browser(&self, open: OpenBrowser) {
         *self.open_browser.lock().unwrap_or_else(|p| p.into_inner()) = open;
+    }
+
+    /// How the servers inside other apps are reached, before [`ConnectorHub::start_all`]. Only
+    /// some systems have it.
+    pub fn set_apps(&self, apps: Arc<dyn Apps>) {
+        *self.apps.lock().unwrap_or_else(|p| p.into_inner()) = Some(apps);
     }
 
     /// How long to wait for the user to finish signing in in the browser (5 minutes).
@@ -272,6 +281,21 @@ impl ConnectorHub {
             )
             .map_err(|e| e.to_string())?;
         Ok(self.added(entry, format!(", signed in at {}", grant.host())))
+    }
+
+    /// A connector that is a server inside another app: its address, as [`Apps`] knows it.
+    pub fn add_app(&self, name: &str, address: &str) -> Result<ConnectorEntry, String> {
+        if !apps::is_app(address) {
+            return Err("This isn't an app's address.".into());
+        }
+        if self.entries().iter().any(|e| e.url == address) {
+            return Err("This app is already here.".into());
+        }
+        let entry = self
+            .store
+            .add(&clean(Some(name), 40), address, None, None)
+            .map_err(|e| e.to_string())?;
+        Ok(self.added(entry, String::new()))
     }
 
     /// A connector that is a program on this computer: the command line and its environment
@@ -718,7 +742,10 @@ impl ConnectorHub {
             entry.clone(),
             self.credential(&entry),
             env,
-            self.http.clone(),
+            Ways {
+                http: self.http.clone(),
+                apps: self.apps.lock().unwrap_or_else(|p| p.into_inner()).clone(),
+            },
             self.timing,
             changed,
         );
@@ -817,7 +844,7 @@ fn compose(rows: &[ViewRow], c: &Core) -> Value {
                 "id": e.id,
                 "name": e.name,
                 "url": e.url,
-                "transport": if e.is_stdio() { "stdio" } else { "http" },
+                "transport": e.transport(),
                 "launch": e.launch.as_ref().map(Launch::display),
                 "env": env,
                 "enabled": e.enabled,

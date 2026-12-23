@@ -29,8 +29,12 @@ tokio-util = "0.7"
 thiserror.workspace = true
 anyhow.workspace = true
 
-[target.'cfg(not(target_os = "linux"))'.dependencies]
+[target.'cfg(not(any(target_os = "linux", target_os = "android")))'.dependencies]
 reqwest = { workspace = true, features = ["default-tls"] }
+
+# Android keeps its certificates where only Java reads them: the Mozilla ones come with Clak.
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 reqwest = { workspace = true, features = ["rustls-tls-native-roots"] }

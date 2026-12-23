@@ -10,6 +10,7 @@
 //! Encryption protects it from someone reading the file as another user or from another
 //! computer, not from a program already running as the user.
 
+use crate::apps;
 use crate::launch::Launch;
 use crate::oauth::{OAuthGrant, strip_bom};
 use clak_hub::cli_names;
@@ -45,6 +46,22 @@ impl ConnectorEntry {
         self.auth == Self::OAUTH_AUTH
     }
 
+    /// A server inside another app of this device ([`crate::apps`]): `url` is its address.
+    pub fn is_app(&self) -> bool {
+        apps::is_app(&self.url)
+    }
+
+    /// «stdio», «app» or «http».
+    pub fn transport(&self) -> &'static str {
+        if self.is_stdio() {
+            STDIO
+        } else if self.is_app() {
+            "app"
+        } else {
+            "http"
+        }
+    }
+
     pub fn is_stdio(&self) -> bool {
         self.launch.is_some()
     }
@@ -53,6 +70,7 @@ impl ConnectorEntry {
     pub fn target(&self) -> String {
         match &self.launch {
             Some(launch) => launch.display(),
+            None if self.is_app() => format!("app {}", apps::package(&self.url)),
             None => self.url.clone(),
         }
     }

@@ -15,7 +15,9 @@ import java.util.Date
 /** What each place shows, from [HubState]. */
 class Pages(private val activity: MainActivity) {
     val ui = Ui(activity)
-    private val programs = ProgramPages(activity, ui)
+    private val commands = CommandPages(activity, ui)
+    val servers = ServerPages(activity, ui, commands)
+    private val extensions = ExtensionPages(activity, ui, commands)
     private val question = QuestionPage(activity, ui)
     private val remote = RemotePage(activity, ui)
 
@@ -23,24 +25,29 @@ class Pages(private val activity: MainActivity) {
 
     fun draw(into: LinearLayout, place: Place) = when (place) {
         Tab.STATUS -> status(into)
-        Tab.PROGRAMS -> programs.list(into)
+        Tab.PROGRAMS -> {
+            servers.list(into)
+            extensions.list(into)
+        }
         Tab.LOG -> log(into)
         Tab.SETTINGS -> settings(into)
-        is Place.Program -> programs.program(into, place.id)
-        is Place.Command -> programs.command(into, place)
+        is Place.Program -> extensions.program(into, place.id)
+        is Place.Command -> commands.command(into, place)
         is Place.Question -> question.draw(into, place.id)
         Place.Remote -> remote.draw(into)
+        Place.Add -> servers.add(into)
+        is Place.Server -> servers.server(into, place.id)
     }
 
     /** Whether drawing [place] again would lose what the user is choosing or writing. */
     fun holds(place: Place) = when (place) {
-        is Place.Question, is Place.Command -> true
+        is Place.Question, is Place.Command, Place.Add -> true
         Place.Remote -> remote.holds()
         else -> false
     }
 
     /** What a place needs from the hub besides its state. */
-    fun refresh(place: Place?) = programs.refresh(place)
+    fun refresh(place: Place?) = commands.refresh(place)
 
     // --- Status -----------------------------------------------------------------------------
 

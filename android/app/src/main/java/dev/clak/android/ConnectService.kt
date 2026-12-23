@@ -5,15 +5,14 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
-import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import dev.clak.kit.IClak
-import java.security.MessageDigest
+import mcp.android.Contract
 
 /**
- * Where the other apps connect. The system says who is calling: the package and the
+ * Where the apps with an extension for Clak connect. The system says who is calling: the package and the
  * certificate it is signed with, never what the app says of itself.
  */
 class ConnectService : Service() {
@@ -22,7 +21,7 @@ class ConnectService : Service() {
     private val binder = object : IClak.Stub() {
         override fun connect(app: IBinder): ParcelFileDescriptor {
             val caller = onlyPackage(Binder.getCallingUid())
-            val certificate = certificate(caller)
+            val certificate = Contract.certificate(this@ConnectService, caller) ?: throw SecurityException("The app isn't signed")
             check(HubState.port != null) { "Clak's hub isn't running" }
             val (hub, theirs) = ParcelFileDescriptor.createSocketPair()
             Clak.hub.connect(hub.detachFd(), caller, certificate)
@@ -37,17 +36,6 @@ class ConnectService : Service() {
     private fun onlyPackage(uid: Int): String =
         packageManager.getPackagesForUid(uid)?.singleOrNull()
             ?: throw SecurityException("Clak can't tell which app this is")
-
-    /** The SHA-256 of the certificate, or of all of them for an app signed by more than one. */
-    private fun certificate(name: String): String {
-        val signing = packageManager.getPackageInfo(name, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
-        val signers = signing?.apkContentsSigners.orEmpty()
-        if (signers.isEmpty()) throw SecurityException("The app isn't signed")
-        return signers.map { signer ->
-            MessageDigest.getInstance("SHA-256").digest(signer.toByteArray())
-                .joinToString("") { "%02x".format(it) }
-        }.sorted().joinToString("+")
-    }
 
     /** See [dev.clak.kit.AwakeService]: without it a command to an app in the background waits. */
     private fun keepAwake(app: IBinder, name: String) {

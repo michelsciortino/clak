@@ -8,7 +8,6 @@ import android.util.Base64
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -18,8 +17,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
-/** The apps that connect, their commands, and who may run them. */
-class ProgramPages(private val activity: MainActivity, private val ui: Ui) {
+/** A program's commands, and who may run them. */
+class CommandPages(private val activity: MainActivity, private val ui: Ui) {
     /** What the user wrote for a command, and what it returned: a question can come in between. */
     private class Draft {
         val fields = HashMap<String, String>()
@@ -42,6 +41,7 @@ class ProgramPages(private val activity: MainActivity, private val ui: Ui) {
         val id = when (place) {
             is Place.Program -> place.id
             is Place.Command -> place.program
+            is Place.Server -> HubState.list("connectors").find { it.getString("id") == place.id }?.text("resource_id")
             else -> null
         }
         val key = id?.let(::find)?.text("cache")
@@ -57,61 +57,9 @@ class ProgramPages(private val activity: MainActivity, private val ui: Ui) {
 
     // --- the list ---------------------------------------------------------------------------
 
-    fun list(into: LinearLayout) {
-        ui.title(into, string(R.string.programs))
-        if (HubState.port == null) {
-            ui.card(into) { ui.quiet(this, string(R.string.hub_needed)) }
-            return
-        }
-        val connected = HubState.list("resources")
-        ui.section(into, string(R.string.connected))
-        if (connected.isEmpty()) ui.card(into) { ui.quiet(this, string(R.string.no_programs)) }
-        for (program in connected) {
-            ui.card(into, { activity.go(Place.Program(program.getString("id"))) }) {
-                ui.line(this, ui.iconOf(program.getJSONObject("origin").text("exe"))) {
-                    val resource = program.getJSONObject("resource")
-                    ui.text(this, resource.getString("app"), bold = true)
-                    val count = program.getJSONArray("tools").length()
-                    ui.quiet(this, "${resource.getString("title")} · ${activity.resources.getQuantityString(R.plurals.command_count, count, count)}")
-                }
-            }
-        }
-        val here = connected.mapNotNull { it.text("key") }.toSet()
-        val away = HubState.list("apps").filter { it.getString("key") !in here }
-        if (away.isEmpty()) return
-        ui.section(into, string(R.string.allowed_apps))
-        for (app in away) {
-            ui.card(into) {
-                ui.line(this, ui.iconOf(app.text("exe"))) {
-                    ui.text(this, app.getString("name"), bold = true)
-                    ui.quiet(this, string(R.string.allowed_when, activity.ago(app.getDouble("since"))))
-                }
-                forget(this, app.getString("key"))
-            }
-        }
-    }
-
-    private fun forget(into: LinearLayout, key: String) {
-        ui.button(into, string(R.string.forget), Kind.DANGER) {
-            tell(JSONObject().put("type", "forget_app").put("key", key))
-        }
-        ui.quiet(into, string(R.string.forget_detail)).setPadding(0, ui.size(R.dimen.space_1), 0, 0)
-    }
-
-    // --- one app ----------------------------------------------------------------------------
-
-    fun program(into: LinearLayout, id: String) {
-        val program = find(id) ?: return gone(into)
-        val resource = program.getJSONObject("resource")
-        val origin = program.getJSONObject("origin")
-        ui.title(into, resource.getString("app"), activity::back)
-        ui.card(into) {
-            ui.line(this, ui.iconOf(origin.text("exe"))) {
-                ui.text(this, resource.getString("title"), bold = true)
-                ui.quiet(this, origin.text("exe").orEmpty(), mono = true)
-                ui.quiet(this, string(R.string.connected_when, activity.ago(program.getDouble("since"))))
-            }
-        }
+    /** The commands of a program, by its id in the hub. */
+    fun list(into: LinearLayout, id: String) {
+        val program = find(id) ?: return
         ui.section(into, string(R.string.commands))
         for (command in commands(program)) {
             val name = command.getString("name")
@@ -125,7 +73,6 @@ class ProgramPages(private val activity: MainActivity, private val ui: Ui) {
                 }
             }
         }
-        program.text("key")?.let { forget(into, it) }
     }
 
     /** The ones it offers now, not those it had once. */
@@ -197,29 +144,21 @@ class ProgramPages(private val activity: MainActivity, private val ui: Ui) {
     }
 
     private fun field(into: LinearLayout, name: String, schema: JSONObject?, draft: Draft) {
-        val label = ui.text(into, name, mono = true, size = R.dimen.text_small)
-        schema?.text("description")?.let { ui.quiet(into, it) }
-        val field = EditText(activity).apply {
-            id = View.generateViewId()
-            setText(draft.fields[name].orEmpty())
-            inputType = when (schema?.optString("type")) {
-                "integer", "number" ->
-                    InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            }
-            minHeight = ui.size(R.dimen.target)
-            addTextChangedListener(
-                object : TextWatcher {
-                    override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                    override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = Unit
-                    override fun afterTextChanged(text: Editable) {
-                        draft.fields[name] = text.toString()
-                    }
-                },
-            )
+        val type = when (schema?.optString("type")) {
+            "integer", "number" ->
+                InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         }
-        label.labelFor = field.id
-        into.addView(field, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val field = ui.field(into, name, draft.fields[name].orEmpty(), type, schema?.text("description").orEmpty(), mono = true)
+        field.addTextChangedListener(
+            object : TextWatcher {
+                override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(text: Editable) {
+                    draft.fields[name] = text.toString()
+                }
+            },
+        )
     }
 
     /** Text as it is; anything else as JSON, or as text if it isn't: the app will say what is wrong. */

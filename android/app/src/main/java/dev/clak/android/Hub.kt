@@ -4,8 +4,11 @@ import java.util.function.Consumer
 
 /** The hub, as the app uses it: one for the whole process. Objects travel as JSON. */
 interface Hub {
-    /** Starts the hub on a folder of the app's, if it isn't running, and returns its port. Blocks. */
-    fun start(home: String): Int
+    /**
+     * Starts the hub on a folder of the app's, if it isn't running, and returns its port. [key] is
+     * 32 bytes, for the secrets it keeps. Blocks.
+     */
+    fun start(home: String, key: ByteArray): Int
 
     /** Blocks. */
     fun stop()
@@ -13,7 +16,7 @@ interface Hub {
     /** An app's connection. [socket] is a detached descriptor, the hub's from now on. */
     fun connect(socket: Int, packageName: String, certificate: String)
 
-    /** The next question, withdrawal or message for the panel, or null once it has stopped. Blocks. */
+    /** The next question, withdrawal, message for the panel or app to reach; null once it has stopped. Blocks. */
     fun next(): String?
 
     /** `deny`, `block`, `once`, `session` or `approve`. False if the question is no longer open. */
@@ -28,6 +31,18 @@ interface Hub {
     /** What this app asks as an agent, with an agent's questions. The answer comes on another thread. */
     fun request(request: String, done: Consumer<String>)
 
+    /**
+     * The MCP servers: `{"do": "add_app", "name", "address"}`, `{"do": "add", "name", "url", "token"}`,
+     * `{"do": "enable", "id", "on"}`, `retry` or `remove`. The answer, `ok` or an `error`, comes on
+     * another thread.
+     */
+    fun servers(message: String, done: Consumer<String>)
+
+    /** The app the hub asked for with `open`. [socket] is a detached descriptor, the hub's from now on. */
+    fun opened(id: String, socket: Int)
+
+    fun refused(id: String, why: String)
+
     /** Remote access: `{"do": "on", "tunnel", …}` with its settings, `off`, `pair`, or `{"do": "revoke", "id"}`. */
     fun remote(message: String)
 
@@ -40,7 +55,7 @@ object NativeHub : Hub {
         System.loadLibrary("clak_android")
     }
 
-    external override fun start(home: String): Int
+    external override fun start(home: String, key: ByteArray): Int
     external override fun stop()
     external override fun connect(socket: Int, packageName: String, certificate: String)
     external override fun next(): String?
@@ -48,6 +63,9 @@ object NativeHub : Hub {
     external override fun panel(message: String)
     external override fun run(resource: String, tool: String, arguments: String, done: Consumer<String>)
     external override fun request(request: String, done: Consumer<String>)
+    external override fun servers(message: String, done: Consumer<String>)
+    external override fun opened(id: String, socket: Int)
+    external override fun refused(id: String, why: String)
     external override fun remote(message: String)
     external override fun version(): String
 }

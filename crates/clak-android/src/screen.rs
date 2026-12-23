@@ -37,6 +37,15 @@ impl Screen {
         self.0.changed.notify_all();
     }
 
+    /// Something for Kotlin to do: `{"open": {"id", "address"}}`, an app to reach, and
+    /// `{"close": id}`, one to let go.
+    pub(crate) fn news(&self, news: Value) {
+        let mut state = self.state();
+        if !state.closed {
+            self.tell(&mut state, news);
+        }
+    }
+
     /// What the panel shows, as the hub sends it to who watches: the state, lines of the log,
     /// replies. A state that nobody read yet gives way to the new one.
     pub(crate) fn panel(&self, message: Value) {
@@ -52,7 +61,8 @@ impl Screen {
     }
 
     /// Waits for what comes next: `{"ask": question}`, `{"withdrawn": id}` when an answer is no
-    /// longer needed, or `{"panel": message}`. None once the hub has stopped.
+    /// longer needed, `{"panel": message}`, or what [`Screen::news`] says. None once the hub has
+    /// stopped.
     pub fn next(&self) -> Option<Value> {
         let mut state = self.state();
         loop {

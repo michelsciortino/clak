@@ -8,7 +8,9 @@ on:
       - "android/**"
       - "crates/clak-android/**"
       - "crates/clak-agent/**"
+      - "crates/clak-connectors/**"
       - "crates/clak-hub/**"
+      - "crates/clak-platform/**"
       - "crates/clak-remote/**"
       - "crates/clak-wire/**"
       - Cargo.lock
@@ -61,7 +63,6 @@ jobs:
             ~/.gradle/caches/modules-2
             ~/.gradle/caches/*/transforms
             ~/.gradle/wrapper/dists
-            ~/.m2/repository/org/robolectric
           key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
 
@@ -86,7 +87,7 @@ jobs:
       - name: The hub the library is tested against
         run: cargo build --locked -p clak-daemon
 
-      - name: APKs, lint, the pages' and the library's tests
+      - name: APKs, lint and tests
         working-directory: android
         env:
           CLAK_DAEMON: ${{ github.workspace }}/target/debug/clak-daemon

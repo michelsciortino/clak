@@ -296,6 +296,9 @@ pub fn origin_label(origin: &Value) -> String {
     {
         return format!("{}, local program: {command}", service(origin));
     }
+    if let Some(package) = in_an_app(origin) {
+        return format!("{}, app {package}", service(origin));
+    }
     if kind == Some("connector") {
         let url = origin.get("url").and_then(Value::as_str).unwrap_or("");
         return format!("{}, {url}{}", service(origin), unencrypted(origin));
@@ -328,6 +331,9 @@ pub fn origin_short(origin: &Value) -> String {
         && let Some(program) = local_program(origin, "program")
     {
         return format!("{}, local program {program}", service(origin));
+    }
+    if let Some(package) = in_an_app(origin) {
+        return format!("{}, app {package}", service(origin));
     }
     if kind == Some("connector") {
         let site = origin
@@ -362,6 +368,13 @@ fn local_program<'a>(origin: &'a Value, field: &str) -> Option<&'a str> {
         return None;
     }
     Some(origin.get(field).and_then(Value::as_str).unwrap_or("?"))
+}
+
+/// A connector that is a server inside another app of this device: the app's package.
+fn in_an_app(origin: &Value) -> Option<&str> {
+    let text = |field: &str| origin.get(field).and_then(Value::as_str);
+    (text("kind") == Some("connector") && text("transport") == Some("app"))
+        .then(|| text("exe").unwrap_or("?"))
 }
 
 /// `scheme://host:port` of an absolute address: the part that says where it goes.
@@ -459,5 +472,8 @@ mod tests {
             origin_label(&local),
             "MCP server, local program: agent-browser mcp --tools core"
         );
+        let app = json!({"kind":"connector","transport":"app","exe":"com.example.notes"});
+        assert_eq!(origin_short(&app), "MCP server, app com.example.notes");
+        assert_eq!(origin_label(&app), "MCP server, app com.example.notes");
     }
 }

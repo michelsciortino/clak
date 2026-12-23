@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_question">Let %1$s use the commands of %2$s?</string>
+    <string name="mcp_detail">%1$s (%2$s) will be able to use them when it wants, and so may the AI agents you let into it.</string>
+    <string name="mcp_allow">Allow</string>
+    <string name="mcp_deny">Deny</string>
+</resources>

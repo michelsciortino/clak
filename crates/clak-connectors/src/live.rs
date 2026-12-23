@@ -25,6 +25,7 @@
 //! ([`Broker::run`] never calls back into this module); whoever must be told about
 //! changes (the panel) is told after releasing it.
 
+use crate::apps::{self, Apps};
 use crate::launch::Launch;
 use crate::mcp::{McpClient, declared_effect};
 use crate::mcp_http::{AccessToken, Elicit, McpError, McpHttp};
@@ -61,10 +62,18 @@ use phase::*;
 /// The server can't run a command until the user has done something in their browser.
 const URL_ELICITATION_REQUIRED: i32 = -32042;
 
-/// Where the server is: at an address, or in a program to start.
+/// Where the server is: at an address, in a program to start, or in another app.
 enum Target {
     Http(Url),
     Stdio(Launch),
+    App(String),
+}
+
+/// How a connector gets out: over the network, or to the other apps, where the system has them.
+#[derive(Clone)]
+pub(crate) struct Ways {
+    pub http: Client,
+    pub apps: Option<Arc<dyn Apps>>,
 }
 
 /// Who must be told when something the panel shows changes.
@@ -101,7 +110,7 @@ pub(crate) struct Row {
 
 pub(crate) struct Connector {
     broker: Broker,
-    http: Client,
+    ways: Ways,
     timing: ConnectorTiming,
     target: Target,
     outbox: Outbox,
@@ -122,12 +131,13 @@ impl Connector {
         entry: ConnectorEntry,
         credential: Option<Arc<dyn AccessToken>>,
         env: BTreeMap<String, String>,
-        http: Client,
+        ways: Ways,
         timing: ConnectorTiming,
         changed: Changed,
     ) -> Arc<Connector> {
         let target = match &entry.launch {
             Some(launch) => Target::Stdio(launch.clone()),
+            None if entry.is_app() => Target::App(entry.url.clone()),
             None => Target::Http(
                 uri::absolute(&entry.url).expect("a saved connector has a valid address"),
             ),
@@ -136,7 +146,7 @@ impl Connector {
         let stop = broker.stopping().child_token();
         Arc::new(Connector {
             broker,
-            http,
+            ways,
             timing,
             target,
             outbox,
@@ -192,9 +202,9 @@ impl Connector {
         tasks.push(tokio::spawn(self.clone().run()));
     }
 
-    /// Retry a local program or refresh the commands if it is already active.
+    /// Retry a local program, or an app, or refresh the commands if it is already active.
     pub fn retry_stdio(&self) {
-        if !matches!(self.target, Target::Stdio(_)) {
+        if matches!(self.target, Target::Http(_)) {
             return;
         }
         let mut st = self.lock();
@@ -281,6 +291,7 @@ impl Connector {
                 None => uri::host(url),
             },
             Target::Stdio(launch) => launch.short_name(),
+            Target::App(address) => apps::package(address).to_owned(),
         };
         ResourceDef {
             app: entry.name.clone(),
@@ -385,7 +396,7 @@ impl Connector {
         let can_elicit = self.broker.run(|c| c.can_elicit());
         let client = Arc::new(match &self.target {
             Target::Http(url) => McpClient::Http(McpHttp::new(
-                self.http.clone(),
+                self.ways.http.clone(),
                 url.clone(),
                 credential,
                 can_elicit,
@@ -393,8 +404,15 @@ impl Connector {
             Target::Stdio(launch) => {
                 McpClient::Stdio(McpStdio::start(launch, &env, can_elicit).await?)
             }
+            Target::App(address) => {
+                let apps = self.ways.apps.as_ref().ok_or_else(|| {
+                    McpError::Transport("the apps can't be reached from here".into())
+                })?;
+                let stream = apps.open(address).await.map_err(McpError::Transport)?;
+                McpClient::Stdio(McpStdio::over(stream, "the app", can_elicit))
+            }
         });
-        let local = matches!(self.target, Target::Stdio(_));
+        let local = !matches!(self.target, Target::Http(_));
         client.initialize().await?;
         loop {
             let tools = client.refresh_tools(self.timing.retry_min).await?;
@@ -543,6 +561,11 @@ impl Connector {
                 "transport": "stdio",
                 "program": launch.short_name(),
                 "command": launch.display(),
+            }),
+            Target::App(address) => json!({
+                "kind": "connector",
+                "transport": "app",
+                "exe": apps::package(address),
             }),
         }
     }

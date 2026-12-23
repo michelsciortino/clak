@@ -1,8 +1,8 @@
 # Clak on Android (proposal)
 
 **Status: draft for discussion.** Written against `main` at `e80d47a` (0.4). Of what follows,
-a prototype has the hub in a foreground service, the bound service for the apps, the
-questions, a test app, and remote access, which is off until the user turns it on. Claude has
+a prototype has the hub in a foreground service, the MCP servers, the questions, a test app,
+and remote access, which is off until the user turns it on. Claude has
 used the test app through it. Remote access was written to be tried, on a branch of a fork: whether it belongs in Clak, and the
 security section, are still to be agreed.
 
@@ -116,6 +116,28 @@ clearer, and touches every place that builds an identity: to be decided together
 
 ### 3. Who is answering: apps
 
+As on the desktop, there are two ways, for two different needs.
+
+#### MCP servers
+
+An app that offers MCP must not have to know Clak: it is **the user who adds it in Clak**,
+Programs, Add a server. There are two kinds, and `clak-connectors` runs both:
+
+- **by its address**, on the internet, on the network, or in an app that listens on the phone;
+- **inside an app** on the phone. Clak lists the apps that offer one, the app asks the user
+  whether to let Clak in, and Clak binds to it: [MCP between Android apps](android-mcp.md). From
+  there on it is a server over stdio: `ConnectorHub::add_app`, and the trait `Apps`, which
+  Kotlin implements. Clak remembers the app by package **and** certificate, and being bound
+  keeps it awake, or Android would freeze it in the background.
+
+A server that wants an OAuth sign-in can't be added on the phone yet: only one with a token,
+or with nothing.
+
+#### Extensions
+
+For an app that has no MCP, and gets a minimal integration made for Clak, as Blender has on the
+desktop. It speaks [Clak's own protocol](protocol.md), and connects by itself.
+
 On Linux, `attest_loopback` finds a program through `/proc/net/tcp`. Since Android 10 apps
 can't read `/proc/net`
 ([privacy changes](https://developer.android.com/about/versions/10/privacy/changes)), and
@@ -135,7 +157,7 @@ In `clak-hub`, `app_channel::serve` takes any stream and says where the origin c
 from the two ports, as before, or already attested. The desktop behaves as it did.
 
 The app side is a small Kotlin library, `android/kit`: bind, register, offer commands, answer
-calls. `android/sample` is the smallest app that uses it.
+calls.
 
 **Awake.** Android freezes the apps that aren't in front, and a frozen app doesn't answer a
 command. While an app is connected, Clak binds to a service of the library in that app, and
@@ -176,7 +198,8 @@ or when the hub stops. While it is on, the notification says so.
 
 ### 6. Secrets
 
-Tokens and keys go in a `FileBox` with a `BlobCipher` whose key is in the Android Keystore.
+Tokens and keys go in a `FileBox` with a `BlobCipher`; its key is kept encrypted by one in the
+Android Keystore.
 Clak's data is excluded from Android's cloud backup.
 
 ## Security
@@ -209,6 +232,8 @@ To be tried: the hub and a connected app after some time with the screen off; wh
 makers' battery savers do; Android stopping the process and starting it again; the tunnel when
 the phone goes from Wi-Fi to mobile data, or sleeps.
 
+To be tried too: an app added as an MCP server, on a phone.
+
 Next: the agreement on the security section, and a try of the photo engine on a phone.
 
 ## Building the prototype
@@ -234,7 +259,7 @@ Each one is a pull request of its own.
 
 1. **Hub** (done): `app_channel::serve` on any attested stream. No change in behaviour.
 2. **Agent** (done): the shim's messages in a module shared by the transports. No change in behaviour.
-3. **Android prototype** (done): the hub in an app, the bound service,
+3. **Android prototype** (done): the hub in an app, the MCP servers,
    the questions, the panel, and a test app. Its commands are called from Clak's own screen,
    directly or as an agent would, with its questions, without internet.
 4. **Remote access** (done): the remote identity, Streamable HTTP, OAuth, the tunnel.

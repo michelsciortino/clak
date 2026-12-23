@@ -1,5 +1,5 @@
-//! What the Android app does, on the computer that runs the tests: an app connects, Clak's
-//! screen runs its command, and the user is asked at each step.
+//! What the Android app does, on the computer that runs the tests: the user adds an app, Clak's
+//! screen runs its command as an agent would, and the user is asked at each step.
 
 use clak_android::{Running, Screen, origin};
 use clak_wire::location;
@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
+const KEY: clak_android::Key = [7; 32];
+
 fn folder(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("clak-android-{name}-{}", std::process::id()))
 }
@@ -16,18 +18,20 @@ fn folder(name: &str) -> PathBuf {
 #[test]
 fn starts_once_and_leaves_nothing_behind() {
     let home = folder("start");
-    let hub = Running::start(&home, Screen::default()).unwrap();
+    let hub = Running::start(&home, Screen::default(), &KEY).unwrap();
     assert_ne!(hub.port(), 0);
     assert!(location::lockfile(&home).exists());
-    assert!(Running::start(&home, Screen::default()).is_err());
+    assert!(Running::start(&home, Screen::default(), &KEY).is_err());
 
     hub.stop();
     assert!(!location::lockfile(&home).exists());
-    Running::start(&home, Screen::default()).unwrap().stop();
+    Running::start(&home, Screen::default(), &KEY)
+        .unwrap()
+        .stop();
     std::fs::remove_dir_all(&home).unwrap();
 }
 
-/// An app with one command, `greet`, which answers with the name it is given.
+/// An app with an extension, and one command, `greet`, which answers with the name it is given.
 async fn app(stream: tokio::io::DuplexStream) {
     let (mut socket, _) = tokio_tungstenite::client_async("ws://clak/", stream)
         .await
@@ -90,10 +94,10 @@ fn answer(screen: &Screen, kind: &str, answer: &str) -> Value {
 }
 
 #[test]
-fn an_app_offers_a_command_and_the_user_decides() {
+fn an_app_with_an_extension_connects_by_itself() {
     let home = folder("call");
     let screen = Screen::default();
-    let hub = Running::start(&home, screen.clone()).unwrap();
+    let hub = Running::start(&home, screen.clone(), &KEY).unwrap();
     let apps = tokio::runtime::Runtime::new().unwrap();
     let connect = |certificate: &str| {
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
@@ -106,6 +110,11 @@ fn an_app_offers_a_command_and_the_user_decides() {
     assert_eq!(question["who"][0]["label"], "Package");
     assert_eq!(question["who"][0]["value"], "com.example.notes");
     assert_eq!(question["warning"], Value::Null);
+    // After the yes, the hub takes a moment.
+    while next(&screen, "panel")["panel"]["resources"]
+        .as_array()
+        .is_none_or(Vec::is_empty)
+    {}
 
     let listed = ask(&hub, json!({ "op": "list" }));
     answer(&screen, "session", "once");
@@ -130,62 +139,6 @@ fn an_app_offers_a_command_and_the_user_decides() {
     std::fs::remove_dir_all(&home).unwrap();
 }
 
-#[test]
-fn a_command_runs_once_the_user_allows_it() {
-    let home = folder("run");
-    let screen = Screen::default();
-    let hub = Running::start(&home, screen.clone()).unwrap();
-    let apps = tokio::runtime::Runtime::new().unwrap();
-    let (ours, theirs) = tokio::io::duplex(64 * 1024);
-    hub.connect(ours, origin("com.example.notes", "AA"));
-    apps.spawn(app(theirs));
-    answer(&screen, "app", "once");
-    let listed = ask(&hub, json!({ "op": "list" }));
-    answer(&screen, "session", "once");
-    listed.recv().unwrap();
-
-    let call = json!({ "op": "call", "resource": "notes", "tool": "greet", "arguments": { "name": "Ada" } });
-    let ran = ask(&hub, call);
-    let mut asked = vec![];
-    // One question or two: the hub may ask for the program and the command together.
-    let ran = loop {
-        match ran.recv_timeout(std::time::Duration::from_millis(300)) {
-            Ok(answer) => break answer,
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                let question = next(&screen, "ask")["ask"].clone();
-                asked.push(question["kind"].as_str().unwrap().to_owned());
-                assert!(screen.answer(question["id"].as_str().unwrap(), "once", false));
-            }
-            Err(e) => panic!("{e}"),
-        }
-    };
-    assert_eq!(ran["content"], "hello Ada", "{ran}");
-    assert!(!asked.is_empty());
-
-    // From the panel the user runs it without a question.
-    hub.panel(
-        json!({ "type": "describe", "resource_id": "?" })
-            .as_object()
-            .unwrap(),
-    );
-    let state = loop {
-        let news = next(&screen, "panel")["panel"].clone();
-        if news["type"] == "state" && !news["resources"].as_array().unwrap().is_empty() {
-            break news;
-        }
-    };
-    let (sender, receiver) = mpsc::channel();
-    let id = state["resources"][0]["id"].as_str().unwrap();
-    let arguments = json!({ "name": "Eva" }).as_object().unwrap().clone();
-    hub.run(id, "greet", arguments, move |answer| {
-        sender.send(answer).unwrap()
-    });
-    assert_eq!(receiver.recv().unwrap()["content"], "hello Eva");
-
-    hub.stop();
-    std::fs::remove_dir_all(&home).unwrap();
-}
-
 /// The next state of remote access that is as `wanted`.
 fn remote(screen: &Screen, wanted: impl Fn(&Value) -> bool) -> Value {
     loop {
@@ -200,7 +153,7 @@ fn remote(screen: &Screen, wanted: impl Fn(&Value) -> bool) -> Value {
 fn remote_access_is_the_users_to_open_and_close() {
     let home = folder("remote");
     let screen = Screen::default();
-    let hub = Running::start(&home, screen.clone()).unwrap();
+    let hub = Running::start(&home, screen.clone(), &KEY).unwrap();
     let say = |message: Value| hub.remote(message.as_object().unwrap());
     let off = remote(&screen, |_| true);
     assert!(off["on"].is_null() && off["error"].is_null(), "{off}");
@@ -242,6 +195,111 @@ fn remote_access_is_the_users_to_open_and_close() {
     while status().is_ok() {
         assert!(closed.elapsed().as_secs() < 5, "it still answers");
     }
+    hub.stop();
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// A server in another app, as `android/mcp` is: a line, a message.
+async fn mcp(stream: tokio::net::UnixStream) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let (reader, mut writer) = stream.into_split();
+    let mut lines = BufReader::new(reader).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        let message: Value = serde_json::from_str(&line).unwrap();
+        let result = match message["method"].as_str().unwrap() {
+            "initialize" => json!({ "protocolVersion": "2025-06-18", "capabilities": {},
+                "serverInfo": { "name": "Notes", "version": "1" } }),
+            "tools/list" => json!({ "tools": [{ "name": "read", "description": "Reads.",
+                "inputSchema": { "type": "object" } }] }),
+            "tools/call" => json!({ "content": [{ "type": "text", "text": "milk" }] }),
+            _ => continue,
+        };
+        let answer = json!({ "jsonrpc": "2.0", "id": message["id"], "result": result });
+        writer
+            .write_all(format!("{answer}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+}
+
+#[test]
+fn an_app_that_only_speaks_mcp_is_added_from_clak() {
+    let home = folder("mcp");
+    let screen = Screen::default();
+    let hub = Running::start(&home, screen.clone(), &KEY).unwrap();
+    let say = |message: Value| {
+        let (sender, receiver) = mpsc::channel();
+        let message = message.as_object().unwrap().clone();
+        hub.servers(message, move |answer| sender.send(answer).unwrap());
+        receiver.recv().unwrap()
+    };
+    let address = "app:com.example.notes/.Mcp#aa";
+    let add = json!({ "do": "add_app", "name": "Notes", "address": address });
+    assert_eq!(say(add.clone())["ok"], true);
+    assert!(say(add)["error"].as_str().unwrap().contains("already"));
+
+    // The app isn't ready, then it is: Kotlin is asked again.
+    let door = next(&screen, "open")["open"].clone();
+    assert_eq!(door["address"], address);
+    hub.opened(door["id"].as_str().unwrap(), Err("not now".into()));
+    assert_eq!(next(&screen, "close")["close"], door["id"]);
+    let server = |wanted: &str| loop {
+        let state = next(&screen, "panel")["panel"].clone();
+        let server = state["connectors"][0].clone();
+        if state["type"] == "state" && server["state"] == wanted {
+            break server;
+        }
+    };
+    let waiting = server("unreachable");
+    assert_eq!(waiting["error"], "not now");
+    let id = waiting["id"].as_str().unwrap().to_owned();
+    say(json!({ "do": "retry", "id": id }));
+    let door = next(&screen, "open")["open"].clone();
+    let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+    theirs.set_nonblocking(true).unwrap();
+    let apps = tokio::runtime::Runtime::new().unwrap();
+    apps.spawn(async move { mcp(tokio::net::UnixStream::from_std(theirs).unwrap()).await });
+    hub.opened(door["id"].as_str().unwrap(), Ok(ours.into()));
+    let active = server("active");
+    assert_eq!(
+        (active["transport"].as_str(), active["tools"].as_i64()),
+        (Some("app"), Some(1))
+    );
+
+    // To agents it is a program like the others, with its questions.
+    let listed = ask(&hub, json!({ "op": "list" }));
+    answer(&screen, "session", "once");
+    listed.recv().unwrap();
+    let ran = ask(
+        &hub,
+        json!({ "op": "call", "resource": "notes", "tool": "read", "arguments": {} }),
+    );
+    let question = answer(&screen, "use", "once");
+    assert_eq!(
+        question["what"][1]["value"],
+        "MCP server, app com.example.notes"
+    );
+    answer(&screen, "call", "once");
+    assert_eq!(ran.recv().unwrap()["content"][0]["text"], "milk");
+
+    // On the panel the user runs it without a question.
+    let program = server("active")["resource_id"].clone();
+    let (sender, receiver) = mpsc::channel();
+    hub.run(
+        program.as_str().unwrap(),
+        "read",
+        Map::new(),
+        move |answer| sender.send(answer).unwrap(),
+    );
+    assert_eq!(receiver.recv().unwrap()["content"][0]["text"], "milk");
+
+    // Turned off, the app is let go.
+    assert_eq!(
+        say(json!({ "do": "enable", "id": id, "on": false }))["ok"],
+        true
+    );
+    assert_eq!(next(&screen, "close")["close"], door["id"]);
+    assert_eq!(say(json!({ "do": "remove", "id": id }))["ok"], true);
     hub.stop();
     std::fs::remove_dir_all(&home).unwrap();
 }

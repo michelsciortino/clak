@@ -7,17 +7,17 @@
     android:padding="16dp">
 
     <TextView
-        android:id="@+id/state"
+        android:id="@+id/clients"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:accessibilityLiveRegion="polite"
-        android:textSize="18sp" />
+        android:textSize="16sp" />
 
     <Button
-        android:id="@+id/toggle"
+        android:id="@+id/forget"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="48dp" />
+        android:minHeight="48dp"
+        android:text="@string/forget" />
 
     <EditText
         android:id="@+id/note"

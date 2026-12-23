@@ -1,8 +1,8 @@
 //! What Kotlin calls: `dev.clak.android.NativeHub`. An error becomes an exception there.
 
-use crate::{Running, Screen, origin};
+use crate::{Key, Running, Screen, origin};
 use jni::JNIEnv;
-use jni::objects::{JObject, JString, JValue};
+use jni::objects::{JByteArray, JObject, JString, JValue};
 use jni::sys::{jboolean, jint, jstring};
 use serde_json::{Map, Value};
 use std::os::fd::{FromRawFd, OwnedFd};
@@ -35,8 +35,14 @@ pub extern "system" fn Java_dev_clak_android_NativeHub_start(
     mut env: JNIEnv,
     _this: JObject,
     home: JString,
+    key: JByteArray,
 ) -> jint {
     let Some(home) = text(&mut env, &home) else {
+        return 0;
+    };
+    let key = env.convert_byte_array(&key).ok();
+    let Some(key) = key.and_then(|key| Key::try_from(key).ok()) else {
+        throw(&mut env, "the key isn't 32 bytes");
         return 0;
     };
     let mut running = running();
@@ -44,7 +50,7 @@ pub extern "system" fn Java_dev_clak_android_NativeHub_start(
         return hub.port().into();
     }
     let screen = Screen::default();
-    match Running::start(Path::new(&home), screen.clone()) {
+    match Running::start(Path::new(&home), screen.clone(), &key) {
         Ok(hub) => running.insert((hub, screen)).0.port().into(),
         Err(e) => {
             throw(&mut env, &e);
@@ -208,6 +214,54 @@ pub extern "system" fn Java_dev_clak_android_NativeHub_panel(
     };
     if let Some((hub, _)) = running().as_ref() {
         hub.panel(&message);
+    }
+}
+
+/// What the user does about the MCP servers.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_clak_android_NativeHub_servers(
+    mut env: JNIEnv,
+    _this: JObject,
+    message: JString,
+    done: JObject,
+) {
+    let (Some(message), Some(done)) = (object(&mut env, &message), callback(&mut env, done)) else {
+        return;
+    };
+    match running().as_ref() {
+        Some((hub, _)) => hub.servers(message, done),
+        None => throw(&mut env, STOPPED),
+    }
+}
+
+/// An app the hub asked for: `socket` is the hub's end, and becomes the hub's to close.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_clak_android_NativeHub_opened(
+    mut env: JNIEnv,
+    _this: JObject,
+    id: JString,
+    socket: jint,
+) {
+    // SAFETY: Kotlin detaches the descriptor for this call, so nobody else owns it.
+    let socket = unsafe { OwnedFd::from_raw_fd(socket) };
+    if let Some(id) = text(&mut env, &id)
+        && let Some((hub, _)) = running().as_ref()
+    {
+        hub.opened(&id, Ok(socket));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_clak_android_NativeHub_refused(
+    mut env: JNIEnv,
+    _this: JObject,
+    id: JString,
+    why: JString,
+) {
+    if let (Some(id), Some(why)) = (text(&mut env, &id), text(&mut env, &why))
+        && let Some((hub, _)) = running().as_ref()
+    {
+        hub.opened(&id, Err(why));
     }
 }
 

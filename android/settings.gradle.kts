@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "clak-android"
-include(":app", ":kit", ":sample")
+include(":app", ":kit", ":mcp", ":sample")

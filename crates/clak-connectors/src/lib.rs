@@ -3,6 +3,7 @@
 //! - [`hub`]: the hub's connectors ([`ConnectorHub`]): add, probe, change token or
 //!   credential, turn off, remove; each one is a program connected to the broker;
 //! - [`mcp_http`]: the MCP "Streamable HTTP" client (JSON or SSE, session, server confirmations);
+//! - [`apps`]: the servers inside other apps of the device, on a phone;
 //! - [`mcp_sse`]: the older HTTP+SSE transport, which `mcp_http` falls back to by itself;
 //! - [`oauth`]: the OAuth sign-in of MCP servers (discovery, registration, PKCE, loopback,
 //!   refresh, revocation) and the variants for REST APIs (known addresses, "app only");
@@ -14,6 +15,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
+pub mod apps;
 pub mod connector;
 pub mod hub;
 pub mod launch;
@@ -33,6 +35,7 @@ pub mod uri;
 /// A boxed future, for the traits that must stay usable as `dyn`.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+pub use apps::Apps;
 pub use connector::{ConnectorProbe, probe, problem, same_origin, same_url, unencrypted};
 pub use hub::{ConnectorCredential, ConnectorHub};
 pub use link::ConnectorLink;

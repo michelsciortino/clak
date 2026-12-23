@@ -706,10 +706,14 @@ dependencies = [
 name = "clak-android"
 version = "0.4.0"
 dependencies = [
+ "chacha20poly1305",
+ "clak-connectors",
  "clak-hub",
+ "clak-platform",
  "clak-remote",
  "clak-wire",
  "futures-util",
+ "getrandom 0.3.4",
  "jni 0.21.1",
  "reqwest 0.12.28",
  "serde_json",
@@ -2312,6 +2316,7 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower-service",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -4164,6 +4169,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-streams 0.4.2",
  "web-sys",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -6392,6 +6398,15 @@ name = "webpki-root-certs"
 version = "1.0.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b96554aa2acc8ccdb7e1c9a58a7a68dd5d13bccc69cd124cb09406db612a1c9b"
+dependencies = [
+ "rustls-pki-types",
+]
+
+[[package]]
+name = "webpki-roots"
+version = "1.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
 ]
