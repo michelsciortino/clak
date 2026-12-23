@@ -570,8 +570,10 @@ pub fn app(
     remembered: bool,
 ) -> ConsentRequest {
     let exe = origin.get("exe").and_then(Value::as_str);
+    // On Android a program is an installed package, not a file.
+    let package = origin.get("kind").and_then(Value::as_str) == Some("package");
     let mut who = vec![ConsentLine::new(
-        "Executable",
+        if package { "Package" } else { "Executable" },
         exe.unwrap_or("not identified"),
     )];
     if exe.is_some() {
@@ -647,7 +649,10 @@ pub fn app(
             .collect(),
         warning,
         note: if remembered {
-            "Clak remembers this executable. You can forget it in Programs. Each agent still needs permission to use it.".into()
+            format!(
+                "Clak remembers this {}. You can forget it in Programs. Each agent still needs permission to use it.",
+                if package { "app" } else { "executable" }
+            )
         } else {
             "Valid this time only. Each agent will still have to ask to use it.".into()
         },

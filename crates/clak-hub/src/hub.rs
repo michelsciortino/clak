@@ -182,6 +182,21 @@ impl Hub {
         }))
     }
 
+    /// A program's connection that didn't come through the port: `origin` is who it is, as
+    /// the system said it, in the shape of [`crate::Platform::attest_loopback`]. The messages
+    /// on it are the same.
+    pub fn connect<S>(&self, stream: S, origin: serde_json::Value)
+    where
+        S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+    {
+        self.tracker.spawn(app_channel::serve(
+            stream,
+            app_channel::Source::Attested(origin),
+            self.broker.clone(),
+            self.stop.clone(),
+        ));
+    }
+
     pub fn broker(&self) -> &Broker {
         &self.broker
     }

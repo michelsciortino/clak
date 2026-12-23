@@ -667,9 +667,12 @@ version = "0.4.0"
 dependencies = [
  "clak-hub",
  "clak-wire",
+ "futures-util",
  "jni 0.21.1",
  "serde_json",
  "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
 ]
 
 [[package]]
