@@ -21,5 +21,5 @@ android {
 }
 
 dependencies {
-    implementation(project(":kit"))
+    implementation(project(":mcp"))
 }
