@@ -67,7 +67,6 @@ class RemotePage(private val activity: MainActivity, private val ui: Ui) {
             choice(this)
             ui.text(this, string(tunnel.detail))
             ui.text(this, string(tunnel.reads), R.color.caution, R.dimen.text_small)
-            ui.button(this, string(tunnel.helpTitle)) { open(tunnel.help) }
             fields = tunnel.settings.associateWith { field(this, it) }
             ui.button(this, string(R.string.remote_turn_on), Kind.MAIN, ::turnOn)
             if (tunnel.settings.any { it.secret && settings.has(tunnel, it) }) {
@@ -101,7 +100,9 @@ class RemotePage(private val activity: MainActivity, private val ui: Ui) {
         // A secret that is already here isn't shown.
         val hint = if (setting.secret && settings.has(tunnel, setting)) R.string.saved else setting.hint
         val value = if (setting.secret) "" else settings.read(tunnel, setting)
-        return ui.field(into, string(setting.label), value, setting.type, string(hint))
+        val field = ui.field(into, string(setting.label), value, setting.type, string(hint))
+        setting.help?.let { ui.button(into, string(it.title)) { open(it.page) } }
+        return field
     }
 
     private fun turnOn() {
@@ -109,7 +110,7 @@ class RemotePage(private val activity: MainActivity, private val ui: Ui) {
             val written = field.text.toString().trim()
             if (written.isEmpty() && setting.secret) settings.read(tunnel, setting) else written
         }
-        val missing = values.entries.firstOrNull { (setting, value) -> setting.needed && value.isEmpty() }?.key
+        val missing = values.entries.firstOrNull { it.value.isEmpty() }?.key
         if (missing != null) {
             fields[missing]?.error = string(R.string.needed)
             fields[missing]?.requestFocus()

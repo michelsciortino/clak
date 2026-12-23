@@ -325,12 +325,15 @@ class PagesTest {
         tap("Turn on")
         assertTrue("without its settings nothing starts", hub.told.isEmpty())
 
-        val token = fields().first()
+        val (token, domain) = fields()
         token.setText("secret")
+        tap("Turn on")
+        assertTrue("the domain is needed too", hub.told.isEmpty())
+        domain.setText("me.ngrok-free.dev")
         say("""{"type":"log","items":[]}""")
         assertSame("news don't take away what the user is writing", token, fields().first())
         tap("Turn on")
-        assertEquals("""{"do":"on","tunnel":"ngrok","token":"secret","domain":""}""", hub.told.last())
+        assertEquals("""{"do":"on","tunnel":"ngrok","token":"secret","domain":"me.ngrok-free.dev"}""", hub.told.last())
 
         say("""{"type":"remote","error":"The authtoken isn't valid.","agents":[]}""")
         assertTrue(sees("The authtoken isn't valid."))

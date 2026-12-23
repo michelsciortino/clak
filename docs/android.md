@@ -79,7 +79,7 @@ fields in the app's `Tunnels.kt`. There are two:
 | | ngrok | A tunnel of yours |
 | --- | --- | --- |
 | What it is | ngrok's library, inside Clak | An address, and a port of this phone where Clak listens |
-| It needs | An account, and its authtoken | Something on the phone that brings the address to the port |
+| It needs | An account, its authtoken and its domain | Something on the phone that brings the address to the port |
 | The address | The account's, always the same | Yours |
 | Who can read what passes | ngrok | Whoever ends the encryption |
 

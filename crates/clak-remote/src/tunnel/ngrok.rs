@@ -17,19 +17,20 @@ const OPENING: Duration = Duration::from_secs(30);
 
 pub struct Ngrok {
     token: String,
-    domain: Option<String>,
+    domain: String,
 }
 
 impl Ngrok {
-    /// `domain` is one of the user's own at ngrok; without it ngrok gives the account's.
+    /// `domain` is the account's, or another of the user's. Without it some accounts get a new
+    /// address each time, and every agent would have to be connected again.
     pub fn new(token: Option<&str>, domain: Option<&str>) -> Result<Ngrok, String> {
-        let host = |domain: &str| {
-            let domain = domain.trim_start_matches("https://");
-            domain.trim_end_matches('/').to_owned()
-        };
+        let domain = domain.ok_or("ngrok needs the account's domain.")?;
         Ok(Ngrok {
             token: token.ok_or("ngrok needs the account's authtoken.")?.into(),
-            domain: domain.map(host),
+            domain: domain
+                .trim_start_matches("https://")
+                .trim_end_matches('/')
+                .into(),
         })
     }
 }
@@ -45,7 +46,7 @@ impl Tunnel for Ngrok {
     }
 }
 
-async fn connect(token: String, domain: Option<String>) -> Result<Opened, String> {
+async fn connect(token: String, domain: String) -> Result<Opened, String> {
     let mut builder = ngrok::Session::builder();
     builder
         .authtoken(token)
@@ -54,9 +55,7 @@ async fn connect(token: String, domain: Option<String>) -> Result<Opened, String
         .map_err(|e| whole(&e))?;
     let session = builder.connect().await.map_err(|e| whole(&e))?;
     let mut endpoint = session.http_endpoint();
-    if let Some(domain) = domain {
-        endpoint.domain(domain);
-    }
+    endpoint.domain(domain);
     let tunnel = endpoint.listen().await.map_err(|e| whole(&e))?;
     Ok(Opened {
         address: tunnel.url().to_owned(),
