@@ -16,10 +16,12 @@ on:
       - rust-toolchain.toml
       - scripts/android-colors.mjs
       - ui/clak.css
+      - .github/actions/setup-rust/**
       - .github/workflows/android.yml
-  # Until the app is on main: a branch of a fork gets its APK without a pull request.
+  # main also saves the caches, which every branch restores. feat/android gets its APK
+  # without a pull request.
   push:
-    branches: [feat/android]
+    branches: [main, feat/android]
     paths: *paths
   workflow_dispatch:
 
@@ -30,8 +32,10 @@ concurrency:
 permissions:
   contents: read
 
+# No debug info: less to link, and a smaller cache.
 env:
   CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   apk:
@@ -43,14 +47,31 @@ jobs:
       - name: Colors
         run: node scripts/android-colors.mjs --check
 
+      # Its cache has the dependencies for this computer and for both kinds of phone.
+      - uses: ./.github/actions/setup-rust
+        with:
+          target: aarch64-linux-android
+
+      # The libraries, Gradle itself, and the Android that the pages are tested on.
+      - name: Restore Gradle's cache
+        id: gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &gradle |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/*/transforms
+            ~/.gradle/wrapper/dists
+            ~/.m2/repository/org/robolectric
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+
       # The versions are the ones in android/app/build.gradle.kts and rust-toolchain.toml.
-      - name: Rust, SDK and NDK
+      - name: SDK and NDK
         shell: bash
         run: |
           echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          rustup toolchain install --no-self-update
-          rustup target add aarch64-linux-android x86_64-linux-android
+          rustup target add x86_64-linux-android
           gradle=android/app/build.gradle.kts
           ndk=$(sed -nE 's/^val ndk = "(.+)"$/\1/p' "$gradle")
           api=$(sed -nE 's/^ *compileSdk = ([0-9]+)$/\1/p' "$gradle")
@@ -70,6 +91,13 @@ jobs:
         env:
           CLAK_DAEMON: ${{ github.workspace }}/target/debug/clak-daemon
         run: ./gradlew --no-daemon -PclakBuild=${{ github.run_number }} assembleDebug lintDebug testDebugUnitTest
+
+      - name: Save Gradle's cache
+        if: github.ref == 'refs/heads/main' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *gradle
+          key: ${{ steps.gradle.outputs.cache-primary-key }}
 
       # Phones with 16 KB memory pages refuse libraries aligned to 4 KB.
       - name: Native libraries
