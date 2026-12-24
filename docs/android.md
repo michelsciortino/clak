@@ -172,8 +172,17 @@ questions, and what the desktop's panel gets, the state and the log. So the app 
 desktop's tabs, Status, Programs, Log and Settings, in one window (`MainActivity`, `Pages`).
 
 A question opens as a page of that window when Clak is on screen; otherwise there is a
-notification, which opens it. **Allow** exists only on the page, after unlocking the phone;
-**Deny** is also on the notification. Leaving the page isn't an answer: the question waits in
+notification, which opens it. **Deny** is also on the notification.
+
+**Allow** is on the page and, since Android 12, on the notification of some questions: opening
+Clak sends the app the command is for to the background, where some commands can't work (a
+picture of its screen). From there it asks to unlock the phone, and it is the narrowest yes: **Allow
+once** for a command, **Allow session** for an agent that wants to use a program. The expanded
+notification shows the question, its warning and what the agent sends. The page remains the only
+way when that doesn't fit, when a command is destructive or has changed since it was approved,
+and for everything else: an agent or an app that connects, Clak's settings, a server's question.
+
+Leaving the page isn't an answer: the question waits in
 Status, and in its notification once the user leaves Clak, until the hub withdraws it after
 120 seconds. Without permission to post notifications, the hub can ask only while Clak is
 open, and says so.

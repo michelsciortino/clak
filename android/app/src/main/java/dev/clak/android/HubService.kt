@@ -28,8 +28,9 @@ class HubService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             STOP -> stop()
-            DENY -> {
-                intent.getStringExtra(QUESTION)?.let { answer(this, it, "deny") }
+            ALLOW, DENY -> {
+                val answer = if (intent.action == ALLOW) "once" else "deny"
+                intent.getStringExtra(QUESTION)?.let { answer(this, it, answer) }
                 // A notification left over by a hub that has gone must not start another.
                 if (HubState.port == null) stop()
             }
@@ -127,6 +128,7 @@ class HubService : Service() {
 
     companion object {
         private const val STOP = "dev.clak.android.STOP"
+        private const val ALLOW = "dev.clak.android.ALLOW"
         private const val DENY = "dev.clak.android.DENY"
         private const val QUESTION = "question"
 
@@ -138,6 +140,10 @@ class HubService : Service() {
         }
 
         fun stopping(context: Context): Intent = Intent(context, HubService::class.java).setAction(STOP)
+
+        /** The narrowest yes the question offers. */
+        fun allowing(context: Context, id: String): Intent =
+            Intent(context, HubService::class.java).setAction(ALLOW).putExtra(QUESTION, id)
 
         fun denying(context: Context, id: String): Intent =
             Intent(context, HubService::class.java).setAction(DENY).putExtra(QUESTION, id)

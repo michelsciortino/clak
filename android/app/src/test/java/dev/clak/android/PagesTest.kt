@@ -1,6 +1,7 @@
 package dev.clak.android
 
 import android.app.Activity
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.IntentFilter
@@ -166,7 +167,7 @@ class PagesTest {
     }
 
     private fun question(id: String) = JSONObject(
-        """{"id":"$id","title":"An agent wants to run add_line","question":"Allow An agent to run “add_line” in Notes?",
+        """{"id":"$id","kind":"call","title":"An agent wants to run add_line","question":"Allow An agent to run “add_line” in Notes?",
         "warning":"A command you haven't approved yet.","note":"","who":[{"label":"Agent","value":"An agent"}],
         "what":[{"label":"Program","value":"Notes"}],"arguments":[{"label":"line","value":"milk"}],
         "tools":[{"name":"add_line","description":"Adds a line.","note":"new","changes":[],"parameters":[]}],
@@ -313,6 +314,43 @@ class PagesTest {
         tap("Allow once")
         assertEquals("q once false", hub.told.last())
         assertFalse(sees("Allow once"))
+    }
+
+    @Test
+    fun aYesFromTheNotification() {
+        anAppIsConnected()
+        val notices = Notices(activity)
+        val manager = shadowOf(activity.getSystemService(NotificationManager::class.java))
+        fun asked(change: JSONObject.() -> Unit = {}): Notification {
+            val question = question("q").apply(change)
+            HubState.asked(question)
+            notices.ask(question)
+            return manager.getNotification("q", Notices.QUESTION)
+        }
+        fun Notification.labels() = actions.map { it.title.toString() }
+
+        val command = asked()
+        assertEquals(listOf("Review", "Deny", "Allow once"), command.labels())
+        assertTrue("only with the phone unlocked", command.actions.last().isAuthenticationRequired)
+        val text = command.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
+        assertTrue(text, "haven't approved" in text && "line: milk" in text)
+        val intent = shadowOf(command.actions.last().actionIntent).savedIntent
+        Robolectric.buildService(HubService::class.java, intent).create().startCommand(0, 1)
+        assertEquals("q once false", hub.told.last())
+        assertEquals(0, manager.size())
+        assertTrue(HubState.questions.isEmpty())
+
+        assertEquals("Allow session", asked { put("kind", "use") }.labels().last())
+
+        // What the notification can't say in full, or deserves a second look, is only on the page.
+        val onlyOnThePage = listOf<JSONObject.() -> Unit>(
+            { put("kind", "session").put("choices", JSONObject.NULL) },
+            { put("kind", "use").put("choices", JSONObject.NULL) },
+            { getJSONArray("tools").getJSONObject(0).put("effect", "destructive") },
+            { getJSONArray("tools").getJSONObject(0).put("note", "changed") },
+            { getJSONArray("arguments").getJSONObject(0).put("value", "milk ".repeat(60)) },
+        )
+        for (change in onlyOnThePage) assertEquals(listOf("Review", "Deny"), asked(change).labels())
     }
 
     @Test
