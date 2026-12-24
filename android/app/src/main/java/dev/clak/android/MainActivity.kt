@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             changed()
+            Updates.tick(this@MainActivity)
             main.postDelayed(this, 30_000)
         }
     }
@@ -103,8 +104,13 @@ class MainActivity : Activity() {
         draw()
     }
 
-    /** From a question's notification. */
+    /** From a question's notification, or an update's. */
     private fun opened(intent: Intent) {
+        if (intent.getBooleanExtra(SETTINGS, false)) {
+            intent.removeExtra(SETTINGS)
+            above.clear()
+            tab = Place.Tab.SETTINGS
+        }
         val id = intent.getStringExtra(QUESTION)
         if (id in HubState.questions) ask(id!!)
     }
@@ -338,6 +344,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val QUESTION = "question"
+        private const val SETTINGS = "settings"
         private const val ASK_APP = 1
 
         /** Whether the user is looking at Clak: then a question needs no notification. */
@@ -353,6 +360,9 @@ class MainActivity : Activity() {
 
         /** The questions that have already opened by themselves. */
         private val shown = HashSet<String>()
+
+        fun settings(context: Context): Intent =
+            Intent(context, MainActivity::class.java).putExtra(SETTINGS, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         fun question(context: Context, id: String): Intent =
             Intent(context, MainActivity::class.java).putExtra(QUESTION, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

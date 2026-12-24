@@ -4,14 +4,17 @@ import android.app.Activity
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
+import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
 import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.ViewGroup
@@ -23,8 +26,10 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -38,7 +43,9 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.time.Duration
 import java.util.function.Consumer
 
@@ -93,6 +100,12 @@ class PagesTest {
         activity = window.get()
         // Where the user was outlives the window, and so the test before.
         activity.go(Place.Tab.STATUS)
+    }
+
+    @After
+    fun close() {
+        Updates.reset()
+        Updates.released = null
     }
 
     // --- the page, as the user sees it --------------------------------------------------------
@@ -351,6 +364,125 @@ class PagesTest {
             { getJSONArray("arguments").getJSONObject(0).put("value", "milk ".repeat(60)) },
         )
         for (change in onlyOnThePage) assertEquals(listOf("Review", "Deny"), asked(change).labels())
+    }
+
+    private fun release(version: String, size: Int) =
+        """{"tag_name":"v$version","assets":[{"name":"Clak_${version}_android.apk","size":$size,
+        "browser_download_url":"https://github.com/clakproject/clak/releases/download/v$version/Clak_${version}_android.apk"}]}"""
+
+    /** Until the thread that talks to GitHub has done, and the page knows. */
+    private fun until(what: () -> Boolean) {
+        val end = System.currentTimeMillis() + 10_000
+        while (!what()) {
+            assertTrue("it never happened: ${Updates.error}", System.currentTimeMillis() < end)
+            Thread.sleep(10)
+            settle()
+        }
+    }
+
+    @Test
+    fun aNewerReleaseIsOne() {
+        assertTrue(Updates.isNewer("0.4.10", "0.4.9") && Updates.isNewer("1.0.0", "0.9.9"))
+        assertFalse(Updates.isNewer("0.4.9", "0.4.9") || Updates.isNewer("0.4.8", "0.4.9") || Updates.isNewer("nightly", "0.4.9"))
+        val good = release("0.5.1", 3)
+        assertEquals("0.5.1", Updates.releaseOf(good)?.version)
+        assertNull("another's", Updates.releaseOf(good.replace("clakproject", "someone")))
+        assertNull("without the app", Updates.releaseOf(good.replace("_android", "_linux")))
+        assertNull(Updates.releaseOf(good.replaceFirst("{", """{"prerelease":true,""")))
+    }
+
+    @Test
+    fun theUserUpdatesClak() {
+        activity.go(Place.Tab.SETTINGS)
+        assertTrue(sees("A test build: it doesn't update itself."))
+
+        Updates.released = true
+        Updates.ask = { throw IOException("no network") }
+        activity.draw()
+        tap("Check now")
+        until { Updates.error != null }
+        assertTrue(sees("The update didn't work: no network"))
+        Updates.ask = { Updates.Answer(release("99.0.0", 4), "e") }
+        tap("Check now")
+        until { Updates.newer != null }
+        assertTrue(sees("Clak 99.0.0 is available"))
+        picture("available")
+
+        // First Android's permission, on its own page.
+        shadowOf(activity.packageManager).setCanRequestPackageInstalls(false)
+        tap("Install")
+        assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, shadowOf(activity).nextStartedActivity.action)
+        shadowOf(activity.packageManager).setCanRequestPackageInstalls(true)
+
+        // Cut short, it isn't installed.
+        Updates.download = { ByteArrayInputStream(ByteArray(2)) }
+        tap("Install")
+        until { Updates.error != null }
+        assertTrue(activity.packageManager.packageInstaller.mySessions.isEmpty())
+
+        Updates.download = { ByteArrayInputStream(ByteArray(4)) }
+        HubState.running(1)
+        tap("Install")
+        // The simulated Android installs nothing, and says so to the receiver.
+        until { Updates.error != null }
+        assertEquals("Android refused it", Updates.error)
+
+        // Android asks: at once, because the user is here. Then a no isn't an error.
+        fun said(status: Int, question: Intent? = null) = UpdateReceiver().onReceive(
+            activity,
+            Intent(UpdateReceiver.SAID).putExtra(UpdateReceiver.VERSION, "99.0.0")
+                .putExtra(PackageInstaller.EXTRA_STATUS, status).putExtra(Intent.EXTRA_INTENT, question),
+        )
+        said(PackageInstaller.STATUS_PENDING_USER_ACTION, Intent("sure"))
+        assertEquals("sure", shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity.action)
+        said(PackageInstaller.STATUS_FAILURE_ABORTED)
+        assertNull(Updates.error)
+        assertFalse("nothing to start again", Updates.resumes(activity))
+    }
+
+    @Test
+    fun anUpdateWaitsForAQuietMoment() {
+        Updates.released = true
+        Updates.ask = { Updates.Answer(release("99.0.0", 4), "e") }
+        var downloads = 0
+        Updates.download = { downloads++; ByteArrayInputStream(ByteArray(4)) }
+        shadowOf(activity.packageManager).setCanRequestPackageInstalls(true)
+        val notices = shadowOf(activity.getSystemService(NotificationManager::class.java))
+        anAppIsConnected()
+        window.pause().stop()
+
+        Updates.tick(activity)
+        until { Updates.newer != null }
+        assertEquals("the user is told", 1, notices.size())
+        HubState.running(1)
+        HubState.told(JSONObject("""{"type":"state","sessions":[]}"""))
+        Updates.tick(activity)
+        settle()
+        assertEquals("not unless the user wants", null, Updates.progress)
+
+        Updates.automatic(activity, true)
+        HubState.told(JSONObject("""{"type":"state","sessions":[{"id":"s"}]}"""))
+        Updates.tick(activity)
+        assertEquals("an agent is connected", null, Updates.progress)
+        HubState.told(JSONObject("""{"type":"state","sessions":[]}"""))
+        HubState.told(JSONObject("""{"type":"remote","on":true}"""))
+        Updates.tick(activity)
+        assertEquals("an agent could come", null, Updates.progress)
+        HubState.told(JSONObject("""{"type":"remote"}"""))
+        Updates.tick(activity)
+        until { Updates.error != null }
+        assertFalse("still the old Clak, with its hub", Updates.resumes(activity))
+        Updates.tick(activity)
+        settle()
+        assertEquals("it doesn't insist", 1, downloads)
+
+        // The new Clak starts the hub again, once.
+        val app = RuntimeEnvironment.getApplication()
+        app.getSharedPreferences("updates", 0).edit().putBoolean("resume", true).commit()
+        UpdateReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertEquals(HubService::class.java.name, shadowOf(app).nextStartedService.component?.className)
+        UpdateReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertNull(shadowOf(app).nextStartedService)
     }
 
     @Test

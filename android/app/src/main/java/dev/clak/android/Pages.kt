@@ -1,11 +1,13 @@
 package dev.clak.android
 
 import android.app.NotificationManager
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateFormat
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import dev.clak.android.Place.Tab
 import dev.clak.android.Ui.Kind
@@ -189,8 +191,68 @@ class Pages(private val activity: MainActivity) {
         ui.card(into) {
             ui.text(this, string(R.string.about), bold = true)
             ui.quiet(this, string(R.string.version, Clak.hub.version()))
+            updates(this)
         }
     }
+
+    /** Where the updates stand, as in the desktop's About. */
+    private fun updates(into: LinearLayout) {
+        if (!Updates.possible(activity)) {
+            ui.quiet(into, string(R.string.update_test_build))
+            return
+        }
+        val newer = Updates.newer
+        val progress = Updates.progress
+        val checked = Updates.checked
+        val error = Updates.error
+        when {
+            progress != null -> ui.quiet(into, string(R.string.update_installing, progress))
+            Updates.checking -> ui.quiet(into, string(R.string.update_checking))
+            newer != null -> ui.text(into, string(R.string.update_available, newer.version), bold = true)
+            error == null && checked != null -> ui.quiet(into, string(R.string.update_none, activity.ago(checked)))
+        }
+        if (error != null) ui.text(into, string(R.string.update_failed, error), R.color.danger, R.dimen.text_small)
+        if (newer != null && !Updates.allowed(activity)) ui.quiet(into, string(R.string.update_permission))
+        val still = progress == null && !Updates.checking
+        if (newer != null) ui.button(into, string(R.string.update_install), Kind.MAIN, ::install).isEnabled = still
+        ui.button(into, string(R.string.update_check)) { Updates.check(activity, asked = true) }.isEnabled = still
+        toggle(into, R.string.update_look, Updates.looks(activity)) { Updates.looks(activity, it) }
+        if (!Updates.looks(activity)) return
+        toggle(into, R.string.update_automatic, Updates.automatic(activity)) {
+            Updates.automatic(activity, it)
+            if (it && !Updates.allowed(activity)) openInstalls()
+        }
+        ui.quiet(into, string(R.string.update_automatic_detail))
+    }
+
+    private fun toggle(into: LinearLayout, words: Int, on: Boolean, set: (Boolean) -> Unit) {
+        val box = CheckBox(activity).apply {
+            text = string(words)
+            minHeight = ui.size(R.dimen.target)
+            isChecked = on
+            setOnCheckedChangeListener { _, now ->
+                set(now)
+                HubState.redraw()
+            }
+        }
+        into.addView(box)
+    }
+
+    private fun install() {
+        if (!Updates.allowed(activity)) return openInstalls()
+        if (HubState.list("sessions").isEmpty() && !HubState.remote.optBoolean("on")) return Updates.install(activity)
+        AlertDialog.Builder(activity)
+            .setTitle(R.string.update_now)
+            .setMessage(R.string.update_now_detail)
+            .setPositiveButton(R.string.update_install) { _, _ -> Updates.install(activity) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** Where the user lets Clak install apps. */
+    private fun openInstalls() = open(
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", activity.packageName, null)),
+    )
 
     private fun notificationsOn() = activity.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 

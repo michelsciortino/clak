@@ -16,6 +16,9 @@ So the entries are grouped by `X.Y`:
 
 ### Added
 
+- **Clak for Android**, a preview, is in the releases as an APK. It looks for updates every hour
+  and installs them from **Settings**, or by itself if you turn that on. For most commands, a
+  question's notification also has **Allow once**, so the app in use stays on screen.
 - **Programs → Add → Discover MCP servers…** finds servers in eight client profiles, installed apps and
   Claude Desktop extensions. Review the source and select the servers to import.
   For a possible server on `PATH`, select **Set up command** to check its arguments.

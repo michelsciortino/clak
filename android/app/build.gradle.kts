@@ -25,7 +25,23 @@ android {
         versionName = clakVersion.get()
     }
 
+    // Clak's key, for a release: the phones accept an update only if it has the same one. Without
+    // it a release build isn't signed, and can't be installed.
+    val keystore = providers.environmentVariable("CLAK_ANDROID_KEYSTORE").orNull
+    val keystorePassword = providers.environmentVariable("CLAK_ANDROID_KEYSTORE_PASSWORD").orNull
+    if (!keystore.isNullOrEmpty()) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = keystorePassword
+            keyAlias = "clak"
+            keyPassword = keystorePassword
+        }
+    }
+
     buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName("release")
+        }
         debug {
             // Next to a released one on the same phone.
             applicationIdSuffix = ".debug"

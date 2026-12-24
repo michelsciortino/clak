@@ -23,6 +23,13 @@ class HubService : Service() {
     private val apps by lazy { AppServers(this) }
     private var stopping = false
 
+    private val tick = object : Runnable {
+        override fun run() {
+            Updates.tick(this@HubService)
+            main.postDelayed(this, 60_000)
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -56,6 +63,7 @@ class HubService : Service() {
                     if (HubState.port == null) {
                         HubState.running(it)
                         Thread(::listen, "hub").start()
+                        main.postDelayed(tick, 30_000)
                     }
                 }.onFailure {
                     HubState.stopped(it.message ?: it.toString())
@@ -89,6 +97,7 @@ class HubService : Service() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(tick)
         HubState.questions.keys.forEach { notices.withdraw(it) }
         val failed = HubState.error
         HubState.stopped(failed)

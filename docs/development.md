@@ -154,7 +154,7 @@ or `.gitignore`. A manual run remains available.
 
 Release reuses a successful `CI` job only when the pull request head and the release commit
 have the same Git tree. Otherwise, all checks run alongside the builds. Publication requires
-successful checks and all four packages.
+successful checks, all four packages and, with its key, the [Android app](android.md#building-the-prototype).
 
 Clak ships installers for Windows x64 and Macs with Apple silicon, and Linux archives for
 x64 and ARM64. Release notes start with **Unreleased** from `CHANGELOG.md`.

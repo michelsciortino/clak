@@ -131,6 +131,27 @@
     <string name="about">About</string>
     <string name="version">Clak for Android, a prototype. Version %1$s.</string>
 
+    <string name="update_test_build">A test build: it doesn\'t update itself.</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_none">Up to date, checked %1$s</string>
+    <string name="update_available">Clak %1$s is available</string>
+    <string name="update_failed">The update didn\'t work: %1$s</string>
+    <string name="update_refused">Android refused it</string>
+    <string name="update_installing">Installing the update: %1$d%%</string>
+    <string name="update_permission">To install it, first let Clak install apps: Android asks for it once.</string>
+    <string name="update_install">Install</string>
+    <string name="update_check">Check now</string>
+    <string name="update_look">Check for updates every hour</string>
+    <string name="update_automatic">Install updates automatically</string>
+    <string name="update_automatic_detail">When no agent is connected, remote access is off and Clak isn\'t on screen. The hub starts again by itself.</string>
+    <string name="update_now">Install the update now?</string>
+    <string name="update_now_detail">Agents are disconnected while Clak updates. The hub starts again by itself; remote access stays off until you turn it on.</string>
+    <string name="update_by_itself">It installs by itself when nobody is using Clak.</string>
+    <string name="update_from_settings">Install it from Settings.</string>
+    <string name="update_ready">Clak %1$s is ready</string>
+    <string name="update_confirm">Tap to confirm the update.</string>
+
+    <string name="channel_updates">Updates</string>
     <string name="channel_hub">Hub running</string>
     <string name="channel_questions">Questions</string>
     <string name="question_waiting">Clak has a question for you</string>

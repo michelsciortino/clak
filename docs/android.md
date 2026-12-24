@@ -198,6 +198,14 @@ doesn't allow that, a notification says that the hub has stopped. Some makers' b
 end apps anyway: Clak can't prevent it, only be excluded from them in the phone's settings.
 Since Android 14 the notification can be swiped away, and the hub keeps running.
 
+**Updates.** A released Clak looks at the latest GitHub release every hour, while the hub runs or
+Clak is open, and says when there is a newer one. It installs from Settings or, if the user turns
+that on, by itself when no agent is connected, remote access is off and Clak isn't on screen.
+The hub then starts again if it was running; remote access doesn't. Android asks the user once to
+let Clak install apps, and checks that the update has the same key as the installed app. Since
+Android 12 an app can update itself without another question, though the system may still ask.
+Google Play doesn't allow an app to update itself like this: a version for it would do without.
+
 Its type is `specialUse`, to be confirmed: `dataSync` is limited to
 [6 hours in 24](https://developer.android.com/develop/background-work/services/fgs/timeout)
 for apps that target Android 15; `specialUse` needs a justification on Google Play.
@@ -259,7 +267,23 @@ library, and leaves pictures of them in `android/app/build/pages`.
 
 `.github/workflows/android.yml` does the same and keeps the APK as an artifact of the run.
 It is signed with that run's own debug key: before installing a newer one, uninstall the
-one on the phone. A release needs a key of ours, and is not set up.
+one on the phone. It doesn't update itself.
+
+The [Release workflow](../.github/workflows/release.yml) builds the released app, a separate one
+on the phone (`dev.clak.android`, without `.debug`), and adds `Clak_X.Y.Z_android.apk` to the
+release. It needs a key, once and for good: the installed apps accept updates only from it, so
+if it is lost everyone has to uninstall Clak and set it up again. To make it, with a password
+of your own when it asks:
+
+```bash
+keytool -genkeypair -storetype PKCS12 -keystore clak.p12 -alias clak -keyalg RSA -keysize 4096 \
+  -validity 20000 -dname CN=Clak
+base64 < clak.p12 | tr -d '\n'
+```
+
+The second command's text goes in the secret `ANDROID_KEYSTORE` of the `release` environment, the
+password in `ANDROID_KEYSTORE_PASSWORD`. Keep the file and the password somewhere safe too.
+Without the secrets the release goes out without the Android app.
 
 ## Steps
 

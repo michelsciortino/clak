@@ -1,4 +1,4 @@
-# Publish Windows and Mac installers and Linux archives for changes to Clak on main.
+# Publish Windows and Mac installers, Linux archives and the Android app for changes to Clak on main.
 # Reuse a successful CI result for the same files or run all checks alongside the builds.
 # Changes to documentation or CI alone need no release.
 #
@@ -250,11 +250,100 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+  # The Android app, that updates itself from the release (docs/android.md). Its key is in the
+  # release environment; without it, as on a fork, the release goes out without the app.
+  android:
+    needs: ready
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Key
+        id: key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE" ]; then
+            echo "there=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No ANDROID_KEYSTORE: this release has no Android app." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.key.outputs.there
+
+      - uses: ./.github/actions/setup-rust
+        if: steps.key.outputs.there
+        with:
+          target: aarch64-linux-android
+
+      # The versions are the ones in android/app/build.gradle.kts, as in android.yml.
+      - name: SDK and NDK
+        if: steps.key.outputs.there
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          rustup target add x86_64-linux-android
+          gradle=android/app/build.gradle.kts
+          ndk=$(sed -nE 's/^val ndk = "(.+)"$/\1/p' "$gradle")
+          api=$(sed -nE 's/^ *compileSdk = ([0-9]+)$/\1/p' "$gradle")
+          [[ -n "$ndk" && -n "$api" ]] || exit 1
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "platforms;android-$api" > /dev/null
+
+      - name: Version and notices
+        if: steps.key.outputs.there
+        env:
+          VERSION: ${{ needs.ready.outputs.version }}
+        run: |
+          node scripts/version.mjs "$VERSION"
+          # The build uses --locked: the crates' version is in the lockfile too.
+          cargo update --workspace --offline || cargo update --workspace
+          mkdir -p android/app/src/release/assets
+          node scripts/notices.mjs --target aarch64-linux-android --crates clak-android \
+            --out android/app/src/release/assets/THIRD-PARTY-NOTICES.txt
+
+      # Android installs an update only over a lower number: the run's always grows.
+      - name: APK
+        if: steps.key.outputs.there
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          CLAK_ANDROID_KEYSTORE: ${{ runner.temp }}/clak.p12
+          CLAK_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE" | base64 -d > "$CLAK_ANDROID_KEYSTORE"
+          trap 'rm -f "$CLAK_ANDROID_KEYSTORE"' EXIT
+          ./gradlew --no-daemon --no-configuration-cache -PclakBuild=${{ github.run_number }} :app:assembleRelease
+
+      - name: Files
+        if: steps.key.outputs.there
+        env:
+          VERSION: ${{ needs.ready.outputs.version }}
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt2" dump badging "$apk" | grep -F "versionName='$VERSION'"
+          mkdir -p dist
+          # The name the app looks for (Updates.kt).
+          cp "$apk" "dist/Clak_${VERSION}_android.apk"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.key.outputs.there
+        with:
+          name: clak-android
+          path: dist/*
+          compression-level: 0
+          if-no-files-found: error
+
   # Once everything is built, and the checks passed: on the pull request or here.
   release:
-    needs: [ready, checks, build, linux]
+    needs: [ready, checks, build, linux, android]
     if: >-
       !cancelled() && needs.build.result == 'success' && needs.linux.result == 'success' &&
+      needs.android.result == 'success' &&
       (needs.ready.outputs.checked == 'true' || needs.checks.result == 'success')
     permissions:
       contents: write

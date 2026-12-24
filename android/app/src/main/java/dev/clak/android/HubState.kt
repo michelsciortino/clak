@@ -71,6 +71,9 @@ object HubState {
         }
     }
 
+    /** Something else that the pages show has changed. */
+    fun redraw() = change {}
+
     private fun change(what: () -> Unit) {
         what()
         listeners.toList().forEach { it() }

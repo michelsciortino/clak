@@ -19,6 +19,7 @@ class Notices(private val context: Context) {
             listOf(
                 NotificationChannel(HUB, context.getString(R.string.channel_hub), NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(QUESTIONS, context.getString(R.string.channel_questions), NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(UPDATES, context.getString(R.string.channel_updates), NotificationManager.IMPORTANCE_DEFAULT),
             ),
         )
     }
@@ -64,6 +65,27 @@ class Notices(private val context: Context) {
     }
 
     fun clearStopped() = manager.cancel(STOPPED)
+
+    /** A newer Clak is out: a tap opens Settings. */
+    fun available(version: String, automatic: Boolean) = update(
+        context.getString(R.string.update_available, version),
+        context.getString(if (automatic) R.string.update_by_itself else R.string.update_from_settings),
+        PendingIntent.getActivity(context, UPDATE, MainActivity.settings(context), PendingIntent.FLAG_IMMUTABLE),
+    )
+
+    /** Android wants a yes before it installs [version]: a tap opens its [question]. */
+    fun confirm(version: String, question: Intent) = update(
+        context.getString(R.string.update_ready, version),
+        context.getString(R.string.update_confirm),
+        PendingIntent.getActivity(context, UPDATE, question, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+    )
+
+    private fun update(title: String, text: String, open: PendingIntent) = manager.notify(
+        UPDATE,
+        notice(UPDATES).setContentTitle(title).setContentText(text).setContentIntent(open).setAutoCancel(true).build(),
+    )
+
+    fun clearUpdate() = manager.cancel(UPDATE)
 
     /**
      * Opening the question's page takes the user away from the app the command is for, so a
@@ -132,6 +154,7 @@ class Notices(private val context: Context) {
         const val RUNNING = 1
         const val QUESTION = 2
         private const val STOPPED = 3
+        private const val UPDATE = 4
 
         /** What an expanded notification with actions shows, on a narrow phone. */
         private const val COLUMNS = 40
@@ -139,5 +162,6 @@ class Notices(private val context: Context) {
 
         private const val HUB = "hub"
         private const val QUESTIONS = "questions"
+        private const val UPDATES = "updates"
     }
 }

@@ -2,3 +2,5 @@
 .kotlin/
 build/
 local.properties
+# The licenses of what is in the APK, written by the release.
+app/src/release/assets/
